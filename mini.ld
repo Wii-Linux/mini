@@ -22,28 +22,29 @@ MEMORY {
 	sram		: ORIGIN = 0xffff0000, LENGTH = 64K
 	sram2		: ORIGIN = 0xfffe0000, LENGTH = 16K
 	pagetable	: ORIGIN = 0xfffe4000, LENGTH = 16K
-	mem2		: ORIGIN = 0x13f00000, LENGTH = 1M
 }
 
-__mem2_area_start = ORIGIN(mem2);
-__mem2_area_size = LENGTH(mem2);
-__mem2_area_end = ORIGIN(mem2) + LENGTH(mem2);
+__mem2_area_end = 0x14000000;
+/* the .mem2 sections and the IPC pointer, in whole 4 KiB pages; 128 bytes spare for the gaps */
+__mem2_area_start = (__mem2_area_end - 4 - 128
+	- SIZEOF(.rodata.mem2) - SIZEOF(.data.mem2) - SIZEOF(.bss.mem2)) & ~0xfff;
+__mem2_area_size = __mem2_area_end - __mem2_area_start;
 
 __page_table = ORIGIN(pagetable);
 
 SECTIONS
 {
-	.rodata.mem2 :
+	.rodata.mem2 __mem2_area_start :
 	{
 		*(.rodata.mem2)
 		. = ALIGN(4);
-	} >mem2
+	}
 
 	.data.mem2 :
 	{
 		*(.data.mem2)
 		. = ALIGN(4);
-	} >mem2
+	}
 
 	.bss.mem2 :
 	{
@@ -51,12 +52,13 @@ SECTIONS
 		*(.bss.mem2)
 		. = ALIGN(4);
 		__bss2_end = . ;
-	} >mem2
+	}
+	ASSERT(__bss2_end <= __mem2_area_end - 4, "MINI's MEM2 data overlaps the IPC pointer")
 	
 	.ipcinfo __mem2_area_end - 4 :
 	{
 		LONG(__ipc_info);
-	} >mem2	
+	}
 
 	.init :
 	{
