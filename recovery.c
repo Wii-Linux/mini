@@ -20,7 +20,8 @@ Copyright (C) 2026 		Techflash
 
 /* everything needed during the suspend is held in SRAM */
 static u32 addrs[PM_MAX_WORDS > PM_MAX_LINES ? PM_MAX_WORDS : PM_MAX_LINES] SRAMWORK;
-static u32 data[PM_MAX_REGIONS * REGION_WORDS] SRAMWORK;
+/* only used from recovery_save() to recovery_restore(), so SRAM_SHARED buffers overlay it */
+static u32 data[PM_MAX_REGIONS * REGION_WORDS] __attribute__((section(".bss.sramsave")));
 static u32 method;
 static u32 count;
 static u32 fxdiv;

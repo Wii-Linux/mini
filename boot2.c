@@ -31,11 +31,11 @@ Copyright (C) 2009		Andre Heider "dhewg" <dhewg@wiibrew.org>
 #define BOOT2_SCRATCH	((u8 *)0x12000000)	// whole boot2 while booting it
 
 // also holds the blockmap pages, before the header is read over them
-static u8 boot2_hdrbuf[BOOT2_HDR_MAX] SRAM_BSS ALIGNED(64);
+static u8 boot2_hdrbuf[BOOT2_HDR_MAX] SRAM_SHARED ALIGNED(64);
 static u8 *boot2;	// where boot2_load() reads to
 static u8 boot2_key[32] MEM2_BSS ALIGNED(32);
 static u8 boot2_iv[32] MEM2_BSS ALIGNED(32);
-static u8 ecc_buf[ECC_BUFFER_ALLOC] SRAM_BSS ALIGNED(128);
+static u8 ecc_buf[ECC_BUFFER_ALLOC] SRAM_SHARED ALIGNED(128);
 static u8 boot2_initialized = 0;
 static u8 boot2_copy;
 static u8 pages_read;
