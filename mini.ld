@@ -82,7 +82,17 @@ SECTIONS
 	{
 		. = ALIGN(32);
 		*(.bss.sramwork)
-		. = ALIGN(32);
+		. = ALIGN(128);
+	} >sram
+
+	/*
+	 * boot2's buffers share SRAM with the suspend save buffer, as they're never
+	 * in use at the same time. AT>sram on .sramtop keeps its load address real.
+	 */
+	OVERLAY :
+	{
+		.sramsave { *(.bss.sramsave) }
+		.sramshared { *(.bss.sramshared) }
 	} >sram
 
 	/* buffers that don't need clearing, kept below the IOS flags at 0xffffff00 */
@@ -92,7 +102,7 @@ SECTIONS
 		*(.bss.sramtop)
 		. = ALIGN(32);
 		__sramtop_end = .;
-	} >sram
+	} >sram AT>sram
 	ASSERT(__sramtop_end <= 0xffffff00, "SRAM_BSS buffers run into the IOS flags at 0xffffff00")
 
 	.rodata :
