@@ -85,6 +85,16 @@ SECTIONS
 		. = ALIGN(32);
 	} >sram
 
+	/* buffers that don't need clearing, kept below the IOS flags at 0xffffff00 */
+	.sramtop (NOLOAD) :
+	{
+		. = ALIGN(128);
+		*(.bss.sramtop)
+		. = ALIGN(32);
+		__sramtop_end = .;
+	} >sram
+	ASSERT(__sramtop_end <= 0xffffff00, "SRAM_BSS buffers run into the IOS flags at 0xffffff00")
+
 	.rodata :
 	{
 		*(.rodata)

@@ -25,15 +25,17 @@ Copyright (C) 2009		Andre Heider "dhewg" <dhewg@wiibrew.org>
 // only the header is read at startup; boot2_run() reads the content once
 // the PowerPC is done with MEM2. NPLL reloads MINI while the PowerPC keeps
 // running, so don't touch MEM2 outside MINI's area before then.
-#define BOOT2_HDR_MAX	0x2000			// header + certs + ticket + TMD
+
+// header + certs + ticket + TMD: 0xf00 bytes, two NAND pages
+#define BOOT2_HDR_MAX	0x1000
 #define BOOT2_SCRATCH	((u8 *)0x12000000)	// whole boot2 while booting it
 
-static u8 boot2_hdrbuf[BOOT2_HDR_MAX] MEM2_BSS ALIGNED(64);
+// also holds the blockmap pages, before the header is read over them
+static u8 boot2_hdrbuf[BOOT2_HDR_MAX] SRAM_BSS ALIGNED(64);
 static u8 *boot2;	// where boot2_load() reads to
 static u8 boot2_key[32] MEM2_BSS ALIGNED(32);
 static u8 boot2_iv[32] MEM2_BSS ALIGNED(32);
-static u8 sector_buf[PAGE_SIZE] MEM2_BSS ALIGNED(64);
-static u8 ecc_buf[ECC_BUFFER_ALLOC] MEM2_BSS ALIGNED(128);
+static u8 ecc_buf[ECC_BUFFER_ALLOC] SRAM_BSS ALIGNED(128);
 static u8 boot2_initialized = 0;
 static u8 boot2_copy;
 static u8 pages_read;
@@ -65,7 +67,6 @@ static u8 boot2_blocks[BOOT2_END - BOOT2_START + 1];
 static u32 valid_blocks;
 
 static tmd_t tmd MEM2_BSS;
-static tik_t tik MEM2_BSS;
 static u8 *boot2_content;
 static u32 boot2_content_size;
 
@@ -119,12 +120,13 @@ static int read_to(u32 bytes)
 // read boot2 copy 'copy' to 'boot2'; the content too if 'content'
 static int boot2_load(int copy, int content)
 {
-	boot2blockmap *maps = (boot2blockmap*)sector_buf;
+	boot2blockmap *maps = (boot2blockmap*)boot2_hdrbuf;
 	u32 block;
 	u32 page;
 	int mapno;
 	u32 found = 0;
 	boot2header *hdr;
+	const tik_t *tik;
 	u8 iv[16];
 
 	boot2_content = NULL;
@@ -136,10 +138,10 @@ static int boot2_load(int copy, int content)
 	// find the best blockmap
 	for(block=BOOT2_START; block<=BOOT2_END; block++) {
 		page = (block+1)*BLOCK_SIZE - 1;
-		nand_read_page(page, sector_buf, ecc_buf);
+		nand_read_page(page, boot2_hdrbuf, ecc_buf);
 		nand_wait();
 		// boot1 doesn't actually do this, but it's probably a good idea to try to correct 1-bit errors anyway
-		if(nand_correct(page, sector_buf, ecc_buf) < 0) {
+		if(nand_correct(page, boot2_hdrbuf, ecc_buf) < 0) {
 			gecko_printf("boot2 map candidate page 0x%x is uncorrectable, trying anyway\n", page);
 		}
 		mapno = find_valid_map(maps);
@@ -213,18 +215,18 @@ static int boot2_load(int copy, int content)
 		return -1;
 	}
 
-	memcpy(&tik, &boot2[hdr->len + hdr->certs_len], sizeof(tik_t));
+	tik = (const tik_t *)&boot2[hdr->len + hdr->certs_len];
 	memcpy(&tmd, &boot2[hdr->len + hdr->certs_len + hdr->tik_len], sizeof(tmd_t));
 	// the PowerPC reads this copy through IPC_BOOT2_TMD
 	dc_flushrange(&tmd, sizeof(tmd));
 
 	memset(iv, 0, 16);
-	memcpy(iv, &tik.titleid, 8);
+	memcpy(iv, &tik->titleid, 8);
 
 	aes_reset();
 	aes_set_iv(iv);
 	aes_set_key(otp.common_key);
-	memcpy(boot2_key, &tik.cipher_title_key, 16);
+	memcpy(boot2_key, &tik->cipher_title_key, 16);
 
 	aes_decrypt(boot2_key, boot2_key, 1, 0);
 

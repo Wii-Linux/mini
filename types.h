@@ -38,6 +38,8 @@ typedef u32 size_t;
 #define MEM2_BSS __attribute__ ((section (".bss.mem2")))
 #define MEM2_DATA __attribute__ ((section (".data.mem2")))
 #define MEM2_RODATA __attribute__ ((section (".rodata.mem2")))
+/* in the SRAM above the code; not cleared at startup */
+#define SRAM_BSS __attribute__ ((section (".bss.sramtop")))
 #define ALIGNED(x) __attribute__((aligned(x)))
 
 #define STACK_ALIGN(type, name, cnt, alignment)         \
