@@ -67,5 +67,5 @@ $(ELFLOADER):
 # elfloader's folder goes first, so common.mk's clean can remove ours
 myclean:
 	@$(MAKE) -C elfloader clean BUILDDIR=$(ELFLOADER_BUILDDIR)
-	-rm -f $(TARGET) $(TARGET_STRIPPED) $(TARGET_BIN) $(BUILDDIR)/git_version.h
+	-rm -f $(TARGET) $(TARGET_STRIPPED) $(TARGET_BIN) $(BUILDDIR)/git_version.h git_version.h
 
