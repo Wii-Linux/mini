@@ -54,8 +54,8 @@ Copyright (C) 2008, 2009	Hector Martin "marcan" <marcan@marcansoft.com>
 
 static ipc_request current_request;
 
-static u8 ipc_data[PAGE_SIZE] MEM2_BSS ALIGNED(32);
-static u8 ipc_ecc[ECC_BUFFER_ALLOC] MEM2_BSS ALIGNED(128); //128 alignment REQUIRED
+static u8 ipc_data[PAGE_SIZE] SRAM_BSS ALIGNED(32);
+static u8 ipc_ecc[ECC_BUFFER_ALLOC] SRAM_BSS ALIGNED(128); //128 alignment REQUIRED
 
 static volatile int irq_flag;
 static u32 last_page_read = 0;
