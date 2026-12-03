@@ -22,7 +22,14 @@ Copyright (C) 2009		Andre Heider "dhewg" <dhewg@wiibrew.org>
 #include "panic.h"
 #include "boot2.h"
 
-static u8 boot2[0x80000] MEM2_BSS ALIGNED(64);
+// only the header is read at startup; boot2_run() reads the content once
+// the PowerPC is done with MEM2. NPLL reloads MINI while the PowerPC keeps
+// running, so don't touch MEM2 outside MINI's area before then.
+#define BOOT2_HDR_MAX	0x2000			// header + certs + ticket + TMD
+#define BOOT2_SCRATCH	((u8 *)0x12000000)	// whole boot2 while booting it
+
+static u8 boot2_hdrbuf[BOOT2_HDR_MAX] MEM2_BSS ALIGNED(64);
+static u8 *boot2;	// where boot2_load() reads to
 static u8 boot2_key[32] MEM2_BSS ALIGNED(32);
 static u8 boot2_iv[32] MEM2_BSS ALIGNED(32);
 static u8 sector_buf[PAGE_SIZE] MEM2_BSS ALIGNED(64);
@@ -109,7 +116,8 @@ static int read_to(u32 bytes)
 	return 0;
 }
 
-int boot2_load(int copy)
+// read boot2 copy 'copy' to 'boot2'; the content too if 'content'
+static int boot2_load(int copy, int content)
 {
 	boot2blockmap *maps = (boot2blockmap*)sector_buf;
 	u32 block;
@@ -194,6 +202,10 @@ int boot2_load(int copy)
 		gecko_printf("boot2 tik size mismatch: expected 0x%x, got 0x%x\n", sizeof(tik_t), hdr->tik_len);
 		return -1;
 	}
+	if(!content && hdr->data_offset > BOOT2_HDR_MAX) {
+		gecko_printf("boot2 header too big: 0x%x\n", hdr->data_offset);
+		return -1;
+	}
 
 	// read tmd, tik, certs
 	if(read_to(hdr->data_offset) < 0) {
@@ -203,6 +215,8 @@ int boot2_load(int copy)
 
 	memcpy(&tik, &boot2[hdr->len + hdr->certs_len], sizeof(tik_t));
 	memcpy(&tmd, &boot2[hdr->len + hdr->certs_len + hdr->tik_len], sizeof(tmd_t));
+	// the PowerPC reads this copy through IPC_BOOT2_TMD
+	dc_flushrange(&tmd, sizeof(tmd));
 
 	memset(iv, 0, 16);
 	memcpy(iv, &tik.titleid, 8);
@@ -226,6 +240,12 @@ int boot2_load(int copy)
 	gecko_printf("boot2 content size: 0x%x (padded: 0x%x)\n",
 		(u32)tmd.contents.size, boot2_content_size);
 
+	boot2_copy = copy;
+	if(!content) {
+		gecko_printf("boot2 copy %d: header, ticket and TMD read\n", copy);
+		return 0;
+	}
+
 	// read content
 	if(read_to(hdr->data_offset + boot2_content_size) < 0) {
 		gecko_printf("error while reading boot2 content");
@@ -234,7 +254,6 @@ int boot2_load(int copy)
 
 	boot2_content = &boot2[hdr->data_offset];
 
-	boot2_copy = copy;
 	gecko_printf("boot2 copy %d loaded to %p\n", copy, boot2);
 	return 0;
 }
@@ -242,16 +261,15 @@ int boot2_load(int copy)
 void boot2_init(void) {
 	boot2_copy = -1;
 	boot2_initialized = 0;
-	if(boot2_load(0) < 0) {
+	boot2 = boot2_hdrbuf;
+	if(boot2_load(0, 0) < 0) {
 		gecko_printf("failed to load boot2 copy 0, trying copy 1...\n");
-		if(boot2_load(1) < 0) {
+		if(boot2_load(1, 0) < 0) {
 			gecko_printf("failed to load boot2 copy 1!\n");
 			return;
 		}
 	}
 
-	// boot2 content flush would flush entire cache anyway so just do it all
-	dc_flushall();
 	boot2_initialized = 1;
 }
 
@@ -288,6 +306,16 @@ u32 boot2_run(u32 tid_hi, u32 tid_lo) {
 	
 	gecko_printf("booting boot2 with title %08x-%08x\n", tid_hi, tid_lo);
 	mem_protect(1, (void *)0x11000000, (void *)0x13FFFFFF);
+
+	boot2 = BOOT2_SCRATCH;
+	if(boot2_load(boot2_copy, 1) < 0) {
+		gecko_printf("failed to read boot2 copy %d, trying copy %d...\n", boot2_copy, !boot2_copy);
+		if(boot2_load(!boot2_copy, 1) < 0) {
+			gecko_printf("failed to read boot2!\n");
+			panic2(0, PANIC_PATCHFAIL);
+		}
+	}
+	// the content was read by DMA; the decrypt below flushes its source
 
 	aes_reset();
 	aes_set_iv(boot2_iv);
