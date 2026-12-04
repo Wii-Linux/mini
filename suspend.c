@@ -458,7 +458,8 @@ u32 suspend_enter(const struct suspend_params *p)
 
 	set32(HW_BOOT0, 1 << 14);
 	udelay(50);
-	write32(HW_RESETS, IDLE_RESETS);
+	write32(HW_RESETS, (p->options & SUSPEND_OPT_KEEP_VI) ?
+		(IDLE_RESETS | (saved_resets & (HW_RESETS_RSTB_VI | HW_RESETS_RSTB_VI1))) : IDLE_RESETS);
 	udelay(50);
 	DBG("suspend_enter pre-do_suspend: ");
 	/* reset state */

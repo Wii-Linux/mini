@@ -23,6 +23,9 @@ Copyright (C) 2026 		Techflash
 #define SUSPEND_OPT_CLR_NORESET	(1u << 3)	/* clear the PPC no-reset magic in MEM1 first */
 #define SUSPEND_OPT_DOWNCLOCK	(1u << 4)	/* idle at the loaded MEM1 map's clock and
 						   repair what it lists; fails without one */
+#define SUSPEND_OPT_KEEP_VI	(1u << 5)	/* don't reset VI while idle (its core clock is gated
+						   either way): a VI held in reset makes the AVE drive
+						   a signal, so repeated suspends flash the display */
 
 struct suspend_params {
 	u32 wake_events;		/* SUSPEND_WAKE_* */
