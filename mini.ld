@@ -22,6 +22,7 @@ MEMORY {
 	sram		: ORIGIN = 0xffff0000, LENGTH = 64K
 	sram2		: ORIGIN = 0xfffe0000, LENGTH = 16K
 	pagetable	: ORIGIN = 0xfffe4000, LENGTH = 16K
+	mem2		: ORIGIN = 0x10000000, LENGTH = 64M
 }
 
 __mem2_area_end = 0x14000000;
@@ -38,13 +39,13 @@ SECTIONS
 	{
 		*(.rodata.mem2)
 		. = ALIGN(4);
-	}
+	} >mem2
 
 	.data.mem2 :
 	{
 		*(.data.mem2)
 		. = ALIGN(4);
-	}
+	} >mem2
 
 	.bss.mem2 :
 	{
@@ -52,13 +53,13 @@ SECTIONS
 		*(.bss.mem2)
 		. = ALIGN(4);
 		__bss2_end = . ;
-	}
+	} >mem2
 	ASSERT(__bss2_end <= __mem2_area_end - 4, "MINI's MEM2 data overlaps the IPC pointer")
 	
 	.ipcinfo __mem2_area_end - 4 :
 	{
 		LONG(__ipc_info);
-	}
+	} >mem2
 
 	.init :
 	{
