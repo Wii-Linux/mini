@@ -91,7 +91,10 @@ static inline u32 mftb(void) {
 }
 
 static inline bool T_HasElapsed(u32 startTB, u32 usecSince) {
-	return (read32(HW_TIMER) - startTB) >= usecSince * TIMER_TICKS_PER_MS / 1000;
+	/* split so that multi-second timeouts can't overflow 32 bits */
+	u32 ticks = (usecSince / 1000) * TIMER_TICKS_PER_MS + (usecSince % 1000) * TIMER_TICKS_PER_MS / 1000;
+
+	return (read32(HW_TIMER) - startTB) >= ticks;
 }
 
 #define IRQ_DisableSave() irq_kill()

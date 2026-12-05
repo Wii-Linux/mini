@@ -679,7 +679,7 @@ static int sdhc_is_voltage_compatible(sdio_host_dev_t *sdio, int mv)
 static int sdhc_send_cmd(sdio_host_dev_t *sdio, struct mmc_cmd *cmd, sdio_cb cb, void *token)
 {
 	sdhc_dev_t host = sdio_get_sdhc(sdio);
-	u32 irqs;
+	u32 irqs, timeout;
 	int ret;
 	u32 tb;
 	u8 val8;
@@ -711,10 +711,14 @@ static int sdhc_send_cmd(sdio_host_dev_t *sdio, struct mmc_cmd *cmd, sdio_cb cb,
 
 	/* finalise the transacton */
 	if (cb == NULL) {
+		timeout = SDHC_CMD_TIMEOUT_US;
+		if (cmd->index == MMC_WRITE_BLOCK || cmd->index == MMC_WRITE_MULTIPLE_BLOCK)
+			timeout = SDHC_WRITE_TIMEOUT_US;
+
 		tb = mftb();
 		/* Wait for completion, the IRQ handler services PIO and SDMA too */
 		while (!cmd->complete) {
-			if (T_HasElapsed(tb, SDHC_CMD_TIMEOUT_US)) {
+			if (T_HasElapsed(tb, timeout)) {
 				u32 status32, pstate;
 
 				irqs = IRQ_DisableSave();
