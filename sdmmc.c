@@ -21,11 +21,19 @@ Copyright (C) 2025-2026		Techflash
 /* the card detect line is bouncy while inserting, only init once it settles */
 #define DEBOUNCE_US (250 * 1000)
 
-/* objects live at once: the SDHC state, the card, and up to 3 for a data command */
-#define POOL_SLOTS 8
-#define POOL_SLOT_SIZE 96
+/*
+ * Objects live at once: the SDHC state, the card, and the command and its data
+ * for a blocking transfer.  Kept tight, MEM2_BSS has to fit in the page below the IPC pointer.
+ */
+#define POOL_SLOTS 6
+#define POOL_SLOT_SIZE 80
 
-static u8 pool[POOL_SLOTS][POOL_SLOT_SIZE] MEM2_BSS ALIGNED(32);
+_Static_assert(sizeof(struct sdhc) <= POOL_SLOT_SIZE, "SDHC state doesn't fit in a pool slot");
+_Static_assert(sizeof(struct mmc_card) <= POOL_SLOT_SIZE, "card doesn't fit in a pool slot");
+_Static_assert(sizeof(struct mmc_cmd) <= POOL_SLOT_SIZE, "command doesn't fit in a pool slot");
+_Static_assert(sizeof(struct mmc_data) <= POOL_SLOT_SIZE, "data doesn't fit in a pool slot");
+
+static u8 pool[POOL_SLOTS][POOL_SLOT_SIZE] MEM2_BSS ALIGNED(16);
 static bool poolUsed[POOL_SLOTS];
 
 static sdio_host_dev_t sdio MEM2_BSS;
