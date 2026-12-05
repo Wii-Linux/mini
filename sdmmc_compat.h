@@ -12,7 +12,6 @@
 #define _INTERNAL_SDMMC_COMPAT_H
 
 #include <stdbool.h>
-#include <stdint.h>
 #include "types.h"
 #include "utils.h"
 #include "gecko.h"
@@ -22,6 +21,7 @@
 #include "string.h"
 
 typedef unsigned int uint;
+typedef u32 uintptr_t;
 
 #define BIT(n) (1u << (n))
 #define UNUSED __attribute__((unused))
