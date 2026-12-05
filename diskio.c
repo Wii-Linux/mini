@@ -42,6 +42,11 @@ DSTATUS disk_status (BYTE drv) {
 DRESULT disk_read (BYTE drv, BYTE *buff, LBA_t sector, UINT count) {
 	UINT i;
 	(void)drv;
+
+	/* straight into the caller's buffer when the DMA can do so */
+	if (!((u32)buff & 31))
+		return sdmmc_read(sector, count, buff) ? RES_ERROR : RES_OK;
+
 	for (i = 0; i < count; i++) {
 		if (sdmmc_read(sector+i, 1, buffer) != 0)
 			return RES_ERROR;
@@ -55,6 +60,10 @@ DRESULT disk_read (BYTE drv, BYTE *buff, LBA_t sector, UINT count) {
 #if FF_FS_READONLY == 0
 DRESULT disk_write (BYTE drv, const BYTE *buff, LBA_t sector, UINT count) {
 	UINT i;
+	(void)drv;
+
+	if (!((u32)buff & 31))
+		return sdmmc_write(sector, count, (void *)buff) ? RES_ERROR : RES_OK;
 
 	for (i = 0; i < count; i++) {
 		memcpy(buffer, buff + i * 512, 512);

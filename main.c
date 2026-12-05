@@ -16,7 +16,7 @@ Copyright (C) 2009		John Kelley <wiidev@kelley.ca>
 #include "utils.h"
 #include "start.h"
 #include "hollywood.h"
-#include "sdhc.h"
+#include "sdmmc.h"
 #include "memory.h"
 #include "gecko.h"
 #include "ff.h"
@@ -151,7 +151,7 @@ u32 _main(void *base)
 	}
 
 	gecko_printf("Initializing SDHC...\n");
-	sdhc_init();
+	sdmmc_init();
 
 	gecko_printf("Mounting SD...\n");
 	fres = f_mount(&fatfs, "SD", 0);
@@ -215,7 +215,7 @@ success:
 #ifdef FOR_NPLL
 	if (npll_payload) {
 		/* we don't care about MINI's SD driver, and it stalls our reload request on the slowqueue, so kill it now */
-		sdhc_exit();
+		sdmmc_exit();
 		ipc_drop_slow(IPC_DEV_SDHC);
 
 		/* last bit of logging is done, tell NPLL it can use the Gecko too */

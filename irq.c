@@ -18,7 +18,7 @@ Copyright (C) 2009			Andre Heider "dhewg" <dhewg@wiibrew.org>
 #include "ipc.h"
 #include "crypto.h"
 #include "nand.h"
-#include "sdhc.h"
+#include "sdmmc.h"
 
 static u32 _alarm_frequency = 0;
 
@@ -92,7 +92,7 @@ void irq_handler(void)
 	if (flags & IRQF_SDHC) {
 //		gecko_printf("IRQ: SDHC\n");
 		write32(HW_ARMIRQFLAG, IRQF_SDHC);
-		sdhc_irq();
+		sdmmc_irq();
 	}
 	if (flags & IRQF_PIRST) {
 		gecko_printf("IRQ: PPC triggered PI reset\n");
