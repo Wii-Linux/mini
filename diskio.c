@@ -12,6 +12,7 @@ Copyright (C) 2008, 2009	Haxx Enterprises <bushing@gmail.com>
 #include "ff.h"
 #include "diskio.h"
 #include <string.h>
+#include <stdbool.h>
 #include "sdmmc.h"
 
 #ifndef MEM2_BSS
@@ -19,6 +20,18 @@ Copyright (C) 2008, 2009	Haxx Enterprises <bushing@gmail.com>
 #endif
 
 static u8 buffer[512] MEM2_BSS ALIGNED(32);
+
+/* the SDHC's DMA only reaches MEM1 and MEM2, not our SRAM */
+static bool dma_reachable(const void *ptr, u32 len)
+{
+	u32 start = (u32)ptr;
+	u32 end = start + len;
+
+	if (start & 31)
+		return false;
+
+	return end <= 0x01800000 || (start >= 0x10000000 && end <= 0x14000000);
+}
 
 // Initialize a Drive
 DSTATUS disk_initialize (BYTE drv) {
@@ -44,7 +57,7 @@ DRESULT disk_read (BYTE drv, BYTE *buff, LBA_t sector, UINT count) {
 	(void)drv;
 
 	/* straight into the caller's buffer when the DMA can do so */
-	if (!((u32)buff & 31))
+	if (dma_reachable(buff, count * 512))
 		return sdmmc_read(sector, count, buff) ? RES_ERROR : RES_OK;
 
 	for (i = 0; i < count; i++) {
@@ -62,7 +75,7 @@ DRESULT disk_write (BYTE drv, const BYTE *buff, LBA_t sector, UINT count) {
 	UINT i;
 	(void)drv;
 
-	if (!((u32)buff & 31))
+	if (dma_reachable(buff, count * 512))
 		return sdmmc_write(sector, count, (void *)buff) ? RES_ERROR : RES_OK;
 
 	for (i = 0; i < count; i++) {
