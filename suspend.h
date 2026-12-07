@@ -26,6 +26,8 @@ Copyright (C) 2026 		Techflash
 #define SUSPEND_OPT_KEEP_VI	(1u << 5)	/* don't reset VI while idle (its core clock is gated
 						   either way): a VI held in reset makes the AVE drive
 						   a signal, so repeated suspends flash the display */
+#define SUSPEND_OPT_NO_VERIFY	(1u << 6)	/* don't hash MEM1 before and after (default: hash it,
+						   and panic with Broadway held if it changed) */
 
 struct suspend_params {
 	u32 wake_events;		/* SUSPEND_WAKE_* */

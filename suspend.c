@@ -19,6 +19,7 @@ Copyright (C) 2026 		Techflash
 #include "irq.h"
 #include "memory.h"
 #include "recovery.h"
+#include "panic.h"
 
 #ifndef BIT
 #define BIT(n) (1u << (n))
@@ -189,6 +190,52 @@ static void mem_report(void)
 		DBG("suspend: MEM1 and MEM2 (%u MB) intact\n", mem2_blocks());
 }
 #endif
+
+#define SHA_CMD_EXEC		(1u << 31)
+/* the block count field is 10 bits of [blocks - 1] */
+#define SHA_MAX_BYTES		(1024 * 64)
+#define SHA_TIMEOUT_MS		100
+
+static void sha_wait(void)
+{
+	u32 start = read32(HW_TIMER);
+
+	while (read32(SHA_CMD) & SHA_CMD_EXEC) {
+		if (read32(HW_TIMER) - start >= SHA_TIMEOUT_MS * TIMER_TICKS_PER_MS) {
+			gecko_printf("suspend: SHA-1 engine timed out\n");
+			panic2(0, PANIC_MEM1VERIFY);
+		}
+	}
+}
+
+/* SHA-1 of all of MEM1 as it is in memory; Broadway must be halted */
+static void mem1_hash(u32 h[5])
+{
+	u32 addr, i;
+
+	/* Broadway may have left the engine busy */
+	sha_wait();
+	write32(SHA_CMD, 0);
+	sha_wait();
+
+	write32(SHA_H0, 0x67452301);
+	write32(SHA_H1, 0xefcdab89);
+	write32(SHA_H2, 0x98badcfe);
+	write32(SHA_H3, 0x10325476);
+	write32(SHA_H4, 0xc3d2e1f0);
+
+	ahb_flush_to(AHB_SHA1);
+
+	for (addr = 0; addr < PM_MEM1_BYTES; addr += SHA_MAX_BYTES) {
+		write32(SHA_SRC, addr);
+		write32(SHA_CMD, SHA_CMD_EXEC | (SHA_MAX_BYTES / 64 - 1));
+		sha_wait();
+	}
+
+	/* no padding: this is only ever compared with itself */
+	for (i = 0; i < 5; i++)
+		h[i] = read32(SHA_H0 + i * 4);
+}
 
 /*
  * Idle clock: put FXCLK (clk_1) at 81MHz and run the system off it
@@ -387,7 +434,8 @@ u32 suspend_enter(const struct suspend_params *p)
 	u32 saved_fiq = read32(HW_ARMFIQMASK);
 	u32 saved_ipcctrl;
 	u32 cookie, reason;
-	int downclock;
+	u32 hash_before[5], hash_after[5];
+	int downclock, verify = !(p->options & SUSPEND_OPT_NO_VERIFY);
 
 	if (!p->wake_events || (p->wake_events & ~SUSPEND_WAKE_KNOWN)) {
 		DBG("suspend: bad wake events %08x\n", p->wake_events);
@@ -455,6 +503,8 @@ u32 suspend_enter(const struct suspend_params *p)
 
 	/* MEM1 is final now, and still at full speed */
 	recovery_save();
+	if (verify)
+		mem1_hash(hash_before);
 
 	set32(HW_BOOT0, 1 << 14);
 	udelay(50);
@@ -500,6 +550,16 @@ u32 suspend_enter(const struct suspend_params *p)
 
 	/* repair MEM1 before anything else gets to see it */
 	recovery_restore(&suspend_fixed, &suspend_uncorrectable);
+
+	/* never let Broadway run on a MEM1 that changed */
+	if (verify) {
+		mem1_hash(hash_after);
+		if (memcmp(hash_before, hash_after, sizeof(hash_before))) {
+			gecko_printf("suspend: MEM1 CHANGED: hash %08x... -> %08x..., fixed %u, uncorrectable %u\n",
+				     hash_before[0], hash_after[0], suspend_fixed, suspend_uncorrectable);
+			panic2(0, PANIC_MEM1VERIFY);
+		}
+	}
 
 	/* the interrupt controller may have lost its state while powered down */
 	write32(HW_ARMIRQMASK, saved_irqmask & ~IRQF_PIRST);
