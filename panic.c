@@ -26,7 +26,8 @@ void panic2(int mode, ...)
 	va_list ap;
 
 	clear32(HW_GPIO1OUT, HW_GPIO1_SLOT);
-	clear32(HW_GPIO1DIR, HW_GPIO1_SLOT);
+	set32(HW_GPIO1DIR, HW_GPIO1_SLOT);
+	set32(HW_GPIO1ENABLE, HW_GPIO1_SLOT);
 	clear32(HW_GPIO1OWNER, HW_GPIO1_SLOT);
 
 	while(1) {
