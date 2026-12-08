@@ -136,7 +136,7 @@ u32 _main(void *base)
 #ifdef FOR_NPLL
 	if (BOOT_MAGIC_PTR == NO_RESET_MAGIC) {
 #else
-	else if (BOOT_MAGIC_PTR == MEMBOOT_MAGIC) {
+	if (BOOT_MAGIC_PTR == MEMBOOT_MAGIC) {
 		gecko_printf("Detected memboot magic, skipping SD init\n");
 		goto memboot;
 	}
