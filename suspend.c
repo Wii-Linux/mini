@@ -238,6 +238,64 @@ static void mem1_hash(u32 h[5])
 }
 
 /*
+ * The newest writes to MEM1 can read back fine and still not survive a suspend, seen on
+ * a Wii mini.  Rewriting the end of every MiB pushes older writes out to where they're
+ * kept, and these tails, which may be lost in the process, are put back afterwards
+ */
+#define TAIL_STRIDE		0x00100000
+#define TAIL_BYTES		256
+#define TAILS			(PM_MEM1_BYTES / TAIL_STRIDE)
+static u32 tails[TAILS][TAIL_BYTES / 4] SRAM_BSS;
+
+static u32 tail_addr(u32 t)
+{
+	return (t + 1) * TAIL_STRIDE - TAIL_BYTES;
+}
+
+static void tail_write(u32 t, u32 inv)
+{
+	u32 a = tail_addr(t), i;
+
+	for (i = 0; i < TAIL_BYTES / 4; i++)
+		write32(a + i * 4, tails[t][i] ^ inv);
+	dc_flushrange((void *)a, TAIL_BYTES);
+}
+
+static void tail_read(u32 t, u32 *out)
+{
+	u32 a = tail_addr(t), i, v;
+
+	dc_invalidaterange((void *)a, TAIL_BYTES);
+	for (i = 0; i < TAIL_BYTES / 4; i++) {
+		v = read32(a + i * 4);
+		if (out)
+			out[i] = v;
+	}
+}
+
+/* Broadway must be halted, and nothing may write MEM1 after this until the resume */
+static void mem1_commit(void)
+{
+	u32 t;
+
+	for (t = 0; t < TAILS; t++) {
+		tail_read(t, tails[t]);
+		tail_write(t, ~0u);
+		tail_read(t, NULL);
+		tail_write(t, 0);
+		tail_read(t, NULL);
+	}
+}
+
+static void mem1_restore_tails(void)
+{
+	u32 t;
+
+	for (t = 0; t < TAILS; t++)
+		tail_write(t, 0);
+}
+
+/*
  * Idle clock: put FXCLK (clk_1) at 81MHz and run the system off it
  *
  * TODO: the math suggests you can go lower, but 81MHz is what STM does
@@ -505,6 +563,7 @@ u32 suspend_enter(const struct suspend_params *p)
 	recovery_save();
 	if (verify)
 		mem1_hash(hash_before);
+	mem1_commit();
 
 	set32(HW_BOOT0, 1 << 14);
 	udelay(50);
@@ -549,6 +608,7 @@ u32 suspend_enter(const struct suspend_params *p)
 	set32(HW_GPIO1OUT, GP_FAN);
 
 	/* repair MEM1 before anything else gets to see it */
+	mem1_restore_tails();
 	recovery_restore(&suspend_fixed, &suspend_uncorrectable);
 
 	/* never let Broadway run on a MEM1 that changed */
