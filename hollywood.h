@@ -130,6 +130,15 @@ Copyright (C) 2008, 2009	John Kelley <wiidev@kelley.ca>
 #define		HW_PLLAI		(HW_REG_BASE + 0x1cc)
 #define		HW_IOPWRCTRL		(HW_REG_BASE + 0x1dc)
 
+/* USB host controllers */
+#define		HW_EHCI_BASE		0x0d040000
+#define		HW_OHCI0_BASE		0x0d050000
+#define		EHCI_PORTS		4
+#define		EHCI_PORTSC(n)		(HW_EHCI_BASE + 0x54 + (n) * 4)
+#define		EHCI_PORTSC_FPR		0x00000040	/* force port resume, set by the HC on remote wakeup */
+#define		OHCI_INTSTATUS(b)	((b) + 0x0c)
+#define		OHCI_INT_RD		0x00000008	/* resume detected */
+
 #define		HW_OTPCMD		(HW_REG_BASE + 0x1ec)
 #define		HW_OTPDATA		(HW_REG_BASE + 0x1f0)
 #define		HW_VERSION		(HW_REG_BASE + 0x214)
