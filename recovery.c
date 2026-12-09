@@ -18,10 +18,23 @@ Copyright (C) 2026 		Techflash
 #define REGION_WORDS	(PM_REGION_BYTES / 4)
 #define LINE_WORDS	(PM_LINE_BYTES / 4)
 
-/* everything needed during the suspend is held in SRAM */
-static u32 addrs[PM_MAX_WORDS > PM_MAX_LINES ? PM_MAX_WORDS : PM_MAX_LINES] SRAMWORK;
-/* only used from recovery_save() to recovery_restore(), so SRAM_SHARED buffers overlay it */
-static u32 data[PM_MAX_REGIONS * REGION_WORDS] __attribute__((section(".bss.sramsave")));
+/*
+ * Everything needed during the suspend is held in SRAM: the addresses of the loaded map,
+ * and what recovery_save() read from them.  Which of the two is big depends on the method,
+ * so they share one buffer: the data at the start, and the addresses after it.
+ *   WORDS, ECC: one word per entry for each, at most PM_MAX_WORDS (== PM_MAX_LINES)
+ *   FULL:       REGION_WORDS words per region of data fill all of it, so the few
+ *               addresses are kept on their own
+ */
+#define SMALL_WORDS	PM_MAX_WORDS
+#define FULL_WORDS	(PM_MAX_REGIONS * REGION_WORDS)
+#if PM_MAX_WORDS != PM_MAX_LINES || FULL_WORDS != 2 * SMALL_WORDS
+#error "recovery buffer layout assumes PM_MAX_WORDS == PM_MAX_LINES == half of the FULL data"
+#endif
+static u32 buf[FULL_WORDS] SRAMWORK;
+static u32 region_addrs[PM_MAX_REGIONS];
+static u32 *const data = buf;
+static u32 *addrs = buf;
 static u32 method;
 static u32 count;
 static u32 fxdiv;
@@ -105,6 +118,8 @@ static int read_map(u32 map_phys)
 	}
 	if (n > max)
 		return 0;
+
+	addrs = m == PM_RECOVERY_FULL ? region_addrs : buf + SMALL_WORDS;
 
 	/* a zero-length invalidate would loop forever */
 	if (n)
