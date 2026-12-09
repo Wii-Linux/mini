@@ -38,6 +38,12 @@ typedef u32 size_t;
 #define MEM2_BSS __attribute__ ((section (".bss.mem2")))
 #define MEM2_DATA __attribute__ ((section (".data.mem2")))
 #define MEM2_RODATA __attribute__ ((section (".rodata.mem2")))
+/*
+ * For functions that use ARM-only instructions (CP15, CPSR), as the rest is built as Thumb.
+ * GCC doesn't refuse to inline them into Thumb callers, so they can't be inline.
+ */
+#define ARM_ONLY __attribute__ ((target ("arm"), noinline, unused))
+
 /* in the SRAM above the code; not cleared at startup */
 #define SRAM_BSS __attribute__ ((section (".bss.sramtop")))
 /* like SRAM_BSS, but shares SRAM with the suspend save buffer in recovery.c */

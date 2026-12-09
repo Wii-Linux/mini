@@ -1,6 +1,7 @@
 include ../starlet.mk
 
-CFLAGS += -fpic
+# position independent, and not SRAM-bound: keep it ARM, so there are no ARM/Thumb veneers to relocate
+CFLAGS += -fpic -marm
 LDSCRIPT = stub.ld
 LIBS = -lgcc
 

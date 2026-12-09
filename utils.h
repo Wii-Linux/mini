@@ -194,7 +194,7 @@ extern u32 curSysClk;
 void udelay(u32 d);
 void panic(u8 v);
 
-static inline u32 get_cpsr(void)
+static ARM_ONLY u32 get_cpsr(void)
 {
 	u32 data;
 	__asm__ volatile ( "mrs\t%0, cpsr" : "=r" (data) );
