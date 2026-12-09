@@ -35,7 +35,6 @@ static u8 boot2_hdrbuf[BOOT2_HDR_MAX] SRAM_SHARED ALIGNED(64);
 static u8 *boot2;	// where boot2_load() reads to
 static u8 boot2_key[32] MEM2_BSS ALIGNED(32);
 static u8 boot2_iv[32] MEM2_BSS ALIGNED(32);
-static u8 ecc_buf[ECC_BUFFER_ALLOC] SRAM_SHARED ALIGNED(128);
 static u8 boot2_initialized = 0;
 static u8 boot2_copy;
 static u8 pages_read;
@@ -105,9 +104,9 @@ static int read_to(u32 bytes)
 	}
 	while(bytes > ((u32)pages_read * PAGE_SIZE)) {
 		u32 page = boot2_page_translate(pages_read);
-		nand_read_page(page, page_ptr, ecc_buf);
+		nand_read_page(page, page_ptr, nand_ecc_buf);
 		nand_wait();
-		if(nand_correct(page, page_ptr, ecc_buf) < 0) {
+		if(nand_correct(page, page_ptr, nand_ecc_buf) < 0) {
 			gecko_printf("boot2 page %d (NAND 0x%x) is uncorrectable\n", pages_read, page);
 			return -1;
 		}
@@ -138,10 +137,10 @@ static int boot2_load(int copy, int content)
 	// find the best blockmap
 	for(block=BOOT2_START; block<=BOOT2_END; block++) {
 		page = (block+1)*BLOCK_SIZE - 1;
-		nand_read_page(page, boot2_hdrbuf, ecc_buf);
+		nand_read_page(page, boot2_hdrbuf, nand_ecc_buf);
 		nand_wait();
 		// boot1 doesn't actually do this, but it's probably a good idea to try to correct 1-bit errors anyway
-		if(nand_correct(page, boot2_hdrbuf, ecc_buf) < 0) {
+		if(nand_correct(page, boot2_hdrbuf, nand_ecc_buf) < 0) {
 			gecko_printf("boot2 map candidate page 0x%x is uncorrectable, trying anyway\n", page);
 		}
 		mapno = find_valid_map(maps);

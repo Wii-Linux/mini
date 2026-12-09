@@ -55,7 +55,8 @@ Copyright (C) 2008, 2009	Hector Martin "marcan" <marcan@marcansoft.com>
 static ipc_request current_request;
 
 static u8 ipc_data[PAGE_SIZE] SRAM_BSS ALIGNED(32);
-static u8 ipc_ecc[ECC_BUFFER_ALLOC] SRAM_BSS ALIGNED(128); //128 alignment REQUIRED
+/* also used by boot2, only ever while no NAND IPC request is in flight */
+u8 nand_ecc_buf[ECC_BUFFER_ALLOC] SRAM_BSS ALIGNED(128); //128 alignment REQUIRED
 
 static volatile int irq_flag;
 static u32 last_page_read = 0;
@@ -82,14 +83,14 @@ void nand_irq(void)
 				dc_flushrange((void*)current_request.args[0], 0x40);
 				break;
 			case IPC_NAND_READ:
-				err = nand_correct(last_page_read, ipc_data, ipc_ecc);
+				err = nand_correct(last_page_read, ipc_data, nand_ecc_buf);
 
 				if (current_request.args[1] != 0xFFFFFFFF) {
 					memcpy32((void*)current_request.args[1], ipc_data, PAGE_SIZE);
 					dc_flushrange((void*)current_request.args[1], PAGE_SIZE);
 				}
 				if (current_request.args[2] != 0xFFFFFFFF) {
-					memcpy32((void*)current_request.args[2], ipc_ecc, PAGE_SPARE_SIZE);
+					memcpy32((void*)current_request.args[2], nand_ecc_buf, PAGE_SPARE_SIZE);
 					dc_flushrange((void*)current_request.args[2], PAGE_SPARE_SIZE);
 				}
 				break;
@@ -326,7 +327,7 @@ void nand_ipc(volatile ipc_request *req)
 
 		case IPC_NAND_READ:
 			current_request = *req;
-			nand_read_page(req->args[0], ipc_data, ipc_ecc);
+			nand_read_page(req->args[0], ipc_data, nand_ecc_buf);
 			break;
 #ifdef NAND_SUPPORT_WRITE
 		case IPC_NAND_WRITE:
@@ -334,8 +335,8 @@ void nand_ipc(volatile ipc_request *req)
 			dc_invalidaterange((void*)req->args[1], PAGE_SIZE);
 			dc_invalidaterange((void*)req->args[2], PAGE_SPARE_SIZE);
 			memcpy(ipc_data, (void*)req->args[1], PAGE_SIZE);
-			memcpy(ipc_ecc, (void*)req->args[2], PAGE_SPARE_SIZE);
-			nand_write_page(req->args[0], ipc_data, ipc_ecc);
+			memcpy(nand_ecc_buf, (void*)req->args[2], PAGE_SPARE_SIZE);
+			nand_write_page(req->args[0], ipc_data, nand_ecc_buf);
 			break;
 #endif
 #ifdef NAND_SUPPORT_ERASE

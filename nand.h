@@ -38,6 +38,8 @@ void nand_wait(void);
 #define NAND_ECC_UNCORRECTABLE -1
 
 int nand_correct(u32 pageno, void *data, void *ecc);
+
+extern u8 nand_ecc_buf[ECC_BUFFER_ALLOC];
 void nand_initialize(void);
 void nand_ipc(volatile ipc_request *req);
 
