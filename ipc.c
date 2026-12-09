@@ -174,8 +174,9 @@ static u32 process_slow(volatile ipc_request *req)
 						};
 						u32 reason = suspend_enter(&sp);
 
-						ipc_post(req->code, req->tag, 3, reason,
-							 suspend_fixed, suspend_uncorrectable);
+						ipc_post(req->code, req->tag, 4, reason,
+							 suspend_fixed, suspend_uncorrectable,
+							 suspend_usb_src);
 					}
 					break;
 				case IPC_PM_LOAD_MEM1MAP:

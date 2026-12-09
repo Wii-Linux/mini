@@ -15,7 +15,8 @@ Copyright (C) 2026 		Techflash
 
 #define SUSPEND_WAKE_POWER	(1u << 0)	/* power button */
 #define SUSPEND_WAKE_TIMEOUT	(1u << 1)	/* timeout elapsed (Hollywood alarm) */
-#define SUSPEND_WAKE_KNOWN	(SUSPEND_WAKE_POWER | SUSPEND_WAKE_TIMEOUT)
+#define SUSPEND_WAKE_USB	(1u << 2)	/* USB remote wakeup (EHCI/OHCI resume detect) */
+#define SUSPEND_WAKE_KNOWN	(SUSPEND_WAKE_POWER | SUSPEND_WAKE_TIMEOUT | SUSPEND_WAKE_USB)
 
 #define SUSPEND_OPT_LED_ON	(1u << 0)	/* slot LED solid on while suspended */
 #define SUSPEND_OPT_LED_BLINK	(1u << 1)	/* slot LED heartbeat while suspended (wins over LED_ON) */
@@ -48,10 +49,16 @@ struct suspend_params {
 #define SUSPEND_WOKE_INVALID	0		/* nothing was done: bad parameters */
 #define SUSPEND_WOKE_POWER	SUSPEND_WAKE_POWER
 #define SUSPEND_WOKE_TIMEOUT	SUSPEND_WAKE_TIMEOUT
+#define SUSPEND_WOKE_USB	SUSPEND_WAKE_USB
+
+/* which controllers saw the resume in the last suspend_enter() */
+#define SUSPEND_USB_EHCI	(1u << 0)
+#define SUSPEND_USB_OHCI0	(1u << 1)
 
 u32 suspend_enter(const struct suspend_params *p);
 
 /* what the recovery map repaired in the last suspend_enter() */
 extern u32 suspend_fixed, suspend_uncorrectable;
+extern u32 suspend_usb_src;
 
 #endif

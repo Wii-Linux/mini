@@ -48,6 +48,7 @@ static u32 curPLLSYSEXT = 0;
 #define POWER_DEBOUNCE_US	20000
 
 static u32 suspend_count;
+u32 suspend_usb_src;
 
 static void led(int on)
 {
@@ -440,12 +441,35 @@ static int alarm_next(u32 *secs, u32 *ms)
 	return 1;
 }
 
+static u32 usb_resume_src(void)
+{
+	u32 src = 0, i, ports = 0;
+
+	for (i = 0; i < EHCI_PORTS; i++)
+		ports |= read32(EHCI_PORTSC(i));
+	if (ports & EHCI_PORTSC_FPR)
+		src |= SUSPEND_USB_EHCI;
+	/* OHCI1 is left out: see usb_ack_resume() */
+	if (read32(OHCI_INTSTATUS(HW_OHCI0_BASE)) & OHCI_INT_RD)
+		src |= SUSPEND_USB_OHCI0;
+	return src;
+}
+
+/* kill existing flags */
+static void usb_ack_resume(void)
+{
+	write32(OHCI_INTSTATUS(HW_OHCI0_BASE), OHCI_INT_RD);
+}
+
 static u32 wait_for_wake(const struct suspend_params *p)
 {
 	u32 secs = p->timeout.seconds, ms = p->timeout.milliseconds;
 	u32 blink = 0, last = read32(HW_TIMER), now;
 	int ledon = !!(p->options & (SUSPEND_OPT_LED_ON | SUSPEND_OPT_LED_BLINK));
 
+	/* kill it now to avoid stale events */
+	if (p->wake_events & SUSPEND_WAKE_USB)
+		usb_ack_resume();
 	if (p->wake_events & SUSPEND_WAKE_POWER)
 		power_arm();
 	if (p->wake_events & SUSPEND_WAKE_TIMEOUT) {
@@ -465,6 +489,11 @@ static u32 wait_for_wake(const struct suspend_params *p)
 			write32(HW_ARMIRQFLAG, IRQF_TIMER);
 			if (!alarm_next(&secs, &ms))
 				return SUSPEND_WOKE_TIMEOUT;
+		}
+		if (p->wake_events & SUSPEND_WAKE_USB) {
+			suspend_usb_src = usb_resume_src();
+			if (suspend_usb_src)
+				return SUSPEND_WOKE_USB;
 		}
 		if (p->options & SUSPEND_OPT_LED_BLINK) {
 			now = read32(HW_TIMER);
@@ -525,6 +554,7 @@ u32 suspend_enter(const struct suspend_params *p)
 	recovery_arm(downclock);
 	suspend_fixed = 0;
 	suspend_uncorrectable = 0;
+	suspend_usb_src = 0;
 
 	cookie = irq_kill();
 
