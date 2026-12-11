@@ -35,7 +35,7 @@ TARGET_BIN = armboot.bin
 OBJS = start.o main.o ipc.o vsprintf.o string.o gecko.o memory.o memory_asm.o \
 	utils_asm.o utils.o fatfs/ff.o fatfs/ffsystem.o diskio.o sdhc.o mmc.o \
 	powerpc_elf.o powerpc.o panic.o irq.o irq_asm.o exception.o \
-	exception_asm.o suspend.o recovery.o seeprom.o crypto.o nand.o boot2.o ldhack.o sdmmc.o
+	exception_asm.o pm.o recovery.o seeprom.o crypto.o nand.o boot2.o ldhack.o sdmmc.o
 
 include common.mk
 

@@ -1,6 +1,6 @@
 /*
 	mini - a Free Software replacement for the Nintendo/BroadOn IOS.
-	suspend (yellow LED / idle) support
+	power management - suspend (yellow LED / idle) and clock management support
 
 Copyright (C) 2026 		Techflash
 

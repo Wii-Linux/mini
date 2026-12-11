@@ -1,6 +1,6 @@
 /*
 	mini - a Free Software replacement for the Nintendo/BroadOn IOS.
-	suspend (yellow LED / idle) support
+	power management - suspend (yellow LED / idle) and clock management support
 
 Copyright (C) 2026 		Techflash
 
@@ -15,7 +15,7 @@ Copyright (C) 2026 		Techflash
 #include "gpio.h"
 #include "gecko.h"
 #include "powerpc.h"
-#include "suspend.h"
+#include "pm.h"
 #include "irq.h"
 #include "memory.h"
 #include "recovery.h"

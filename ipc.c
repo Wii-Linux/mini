@@ -27,7 +27,7 @@ Copyright (C) 2009		John Kelley <wiidev@kelley.ca>
 #include "boot2.h"
 #include "powerpc.h"
 #include "panic.h"
-#include "suspend.h"
+#include "pm.h"
 #include "recovery.h"
 
 #define MINI_VERSION_MAJOR 1
