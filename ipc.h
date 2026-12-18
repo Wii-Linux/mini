@@ -105,9 +105,15 @@ Copyright (C) 2009		John Kelley <wiidev@kelley.ca>
 #define IPC_PM_LOAD_MEM1MAP	0x0002
 /* reply: loaded, method, count, idle FX divider */
 #define IPC_PM_IS_MEM1MAP_LOADED 0x0003
+/* args: options (SUSPEND_OPT_*, not shifted), resume entry, FX divider to go to (162MHz or
+   0 = back to the stock clock; needs no MEM1 map), unused;
+   reply: PM_SWITCHED, or the PM_CLK_E_* it was refused with (nothing was done), then words
+   fixed, words uncorrectable, microseconds Broadway was held (a lower bound), the system
+   clock in Hz.  The suspend reply's args[4] is the system clock it came back on. */
+#define IPC_PM_CLK_SWITCH	0x0004
 
 #define IPC_PM_MAGIC		0x574c6e78 /* ASCII 'WLnx' */
-#define IPC_PM_VERSION		0x00010005
+#define IPC_PM_VERSION		0x00010006
 
 #define IPC_PPC_BOOT	0x0000
 #define IPC_PPC_BOOT_FILE 0x0001

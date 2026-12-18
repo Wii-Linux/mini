@@ -34,6 +34,19 @@ Copyright (C) 2026 		Techflash
 #define IDLE_IOPWR_CLR		(0x1 | 0x2 | 0x400 | 0x800)
 #define IOPWR_ALL		0x0fffffff
 
+/* what is held in reset / gated while the clock is switched */
+struct pm_gating {
+	u32 resets;		/* HW_RESETS */
+	u32 ifpower;		/* HW_IFPOWER */
+	u32 iopwr_clr;		/* HW_IOPWRCTRL bits cleared */
+};
+
+static const struct pm_gating idle_gating = {
+	.resets = IDLE_RESETS,
+	.ifpower = IDLE_IFPOWER,
+	.iopwr_clr = IDLE_IOPWR_CLR,
+};
+
 /* model of the current system clock, used for delays and the timer alarm */
 u32 curSysClk = 243 * MHZ;
 /*
@@ -42,6 +55,33 @@ u32 curSysClk = 243 * MHZ;
  */
 static u32 curPLLSYS = 0;
 static u32 curPLLSYSEXT = 0;
+
+/*
+ * How long Broadway was held during a live clock switch, which it can't tell itself because
+ * its timebase stops.  HW_TIMER runs at curSysClk / TIMER_DIVISOR, so this is only as good as
+ * the clock model, and the clock changes somewhere inside each stretch between two
+ * recalc_clocks(): use the faster of the two, which can only make the time come out short.
+ */
+static int lost_active;
+static u32 lost_timer, lost_clk_max, lost_us;
+
+static void lost_account(void)
+{
+	u32 now, ticks, khz;
+
+	if (!lost_active)
+		return;
+
+	if (curSysClk > lost_clk_max)
+		lost_clk_max = curSysClk;
+	now = read32(HW_TIMER);
+	ticks = now - lost_timer;
+	/* timer ticks per millisecond, rounded up */
+	khz = (lost_clk_max / TIMER_DIVISOR + 999) / 1000;
+	lost_us += (ticks / khz) * 1000 + ((ticks % khz) * 1000) / khz;
+	lost_timer = now;
+	lost_clk_max = curSysClk;
+}
 
 #define BLINK_MS		250
 
@@ -128,6 +168,7 @@ static void recalc_clocks(void)
 
 out:
 	DBG("new sysclk is %uMHz (sysClkSrc=%d, dskpllSrc=%d, div=%u)\n", curSysClk / MHZ, sysClkSrc, dskpllSrc, div);
+	lost_account();
 }
 
 #ifndef NDEBUG
@@ -307,8 +348,32 @@ static u32 idle_fxdiv = PM_IDLE_DIV_81MHZ;
 /* whether to change the FX divider at all; without a MEM1 map that is unsafe */
 static int change_fxdiv;
 u32 suspend_fixed, suspend_uncorrectable;
+u32 suspend_lost_us, suspend_sysclk;
 
 static u16 stock_refresh;
+/* refresh to run at once the clock has been changed for good, 0 = the stock one */
+static u16 live_refresh;
+/* going back to the stock clock from a live switch: what the first leg saved is still stock */
+static int clk_back;
+/* the FX divider that a live switch left the system on, 0 = the stock clock */
+static u32 live_fxdiv;
+
+/* ATI's formula from boot1, ((4016 * MHz) / 10000) - 1, for what the FX divider gives */
+static u16 refresh_for(u32 fxdiv)
+{
+	u32 khz;
+
+	switch (fxdiv) {
+	case PM_IDLE_DIV_162MHZ: khz = 162000; break;
+	case PM_IDLE_DIV_121MHZ: khz = 121500; break;
+	case PM_IDLE_DIV_101MHZ: khz = 101250; break;
+	case PM_IDLE_DIV_81MHZ: khz = 81000; break;
+	case PM_IDLE_DIV_54MHZ: khz = 54000; break;
+	default: return 0;
+	}
+
+	return (u16)((4016 * khz) / 10000000 - 1);
+}
 
 /* pause refresh to prevent massive blocks of corruption if we lose the race */
 static void refresh_pause(void)
@@ -321,10 +386,10 @@ static void refresh_pause(void)
 static void refresh_unpause(void)
 {
 	udelay(2);
-	write16(MEM_REFRESH, stock_refresh);
+	write16(MEM_REFRESH, live_refresh ? live_refresh : stock_refresh);
 }
 
-static void do_suspend(void)
+static void do_suspend(const struct pm_gating *g)
 {
 	int bollywood = ((read32(HW_VERSION) >> 4) & 0xf) >= 2;
 
@@ -338,7 +403,9 @@ static void do_suspend(void)
 		udelay(20000);
 	}
 
-	stock_refresh = read16(MEM_REFRESH);
+	/* while on a live clock, what is there is not the stock refresh */
+	if (!live_fxdiv)
+		stock_refresh = read16(MEM_REFRESH);
 	refresh_pause();
 	set32(HW_CLOCKS, HW_CLOCKS_FX);
 	refresh_unpause();
@@ -351,12 +418,14 @@ static void do_suspend(void)
 	udelay(500);
 
 	set32(HW_BOOT0, 1 << 13);
-	clear32(HW_IOPWRCTRL, IDLE_IOPWR_CLR);
+	clear32(HW_IOPWRCTRL, g->iopwr_clr);
 
-	write32(HW_IFPOWER, IDLE_IFPOWER);
+	if (g->ifpower)
+		write32(HW_IFPOWER, g->ifpower);
 }
 
-static void do_resume(void)
+/* live: keep the new FX divider, and stay on it through DSKPLL instead of going back to clk_0 */
+static void do_resume(int live)
 {
 	DBG("do_resume entry: ");
 	recalc_clocks();
@@ -364,12 +433,15 @@ static void do_resume(void)
 	/* restore the divider while FX is live */
 	set32(HW_CLOCKS, HW_CLOCKS_FX);
 	udelay(2);
-	if (change_fxdiv) {
+	if (change_fxdiv && !live) {
 		refresh_pause();
 		mask32(HW_PLLSYSEXT, 0x1ff, saved_extdiv);
 		refresh_unpause();
 		udelay(20000);
 	}
+	/* DSKPLL goes back to SYSPLL while FX is still carrying the system */
+	if (clk_back)
+		clear32(HW_CLOCKS, HW_CLOCKS_SPEED);
 	clear32(HW_RESETS, HW_RESETS_RSTB_DSKPLL);
 	udelay(10);
 	clear32(HW_PLLDSK, 0x40);
@@ -381,6 +453,11 @@ static void do_resume(void)
 	/* FIXME: udelay is wrong here, using longer delay to compensate */
 	udelay(1500);
 	refresh_pause();
+	if (live && !clk_back)
+		set32(HW_CLOCKS, HW_CLOCKS_SPEED);
+	/* the refresh for the clock about to be selected */
+	if (clk_back)
+		live_refresh = 0;
 	clear32(HW_CLOCKS, HW_CLOCKS_FX);
 	refresh_unpause();
 
@@ -507,7 +584,11 @@ static u32 wait_for_wake(const struct suspend_params *p)
 	}
 }
 
-u32 suspend_enter(const struct suspend_params *p)
+/*
+ * Switch the clocks with Broadway held and g gated, then either idle until a wake event
+ * and come back on clk_0, or (live) come straight back on clk_1
+ */
+static u32 pm_switch(const struct suspend_params *p, const struct pm_gating *g, int live, int back)
 {
 	u32 saved_resets = read32(HW_RESETS);
 	u32 saved_owner = read32(HW_GPIO1OWNER);
@@ -524,16 +605,20 @@ u32 suspend_enter(const struct suspend_params *p)
 	u32 hash_before[5], hash_after[5];
 	int downclock, verify = !(p->options & SUSPEND_OPT_NO_VERIFY);
 
-	if (!p->wake_events || (p->wake_events & ~SUSPEND_WAKE_KNOWN)) {
-		DBG("suspend: bad wake events %08x\n", p->wake_events);
-		return SUSPEND_WOKE_INVALID;
-	}
-
 	/*
 	 * Only slow the clocks down if training has said which one is safe here, or
 	 * the training itself is asking
 	 */
-	if (p->idle_fxdiv) {
+	if (back) {
+		/* the divider is left as it is, and the map that is still in place is wanted */
+		downclock = 0;
+	}
+	else if (live) {
+		/* pm_clk_switch() has checked the divider and the map */
+		idle_fxdiv = p->idle_fxdiv;
+		downclock = 1;
+	}
+	else if (p->idle_fxdiv) {
 		if (!recovery_fxdiv_valid(p->idle_fxdiv) || !recovery_load_once(p->recovery_map)) {
 			DBG("suspend: bad idle divider or recovery map\n");
 			return SUSPEND_WOKE_INVALID;
@@ -551,7 +636,17 @@ u32 suspend_enter(const struct suspend_params *p)
 	else
 		downclock = 0;
 
-	recovery_arm(downclock);
+	/* a live switch leaves MEM1 alone, there is nothing to repair */
+	recovery_arm(!live && downclock);
+	clk_back = back;
+	/* suspending while on a live clock comes back on it, with its refresh */
+	if (!back)
+		live_refresh = (live ? (u32)downclock : live_fxdiv) ?
+			       refresh_for(live ? idle_fxdiv : live_fxdiv) : 0;
+	lost_active = live;
+	lost_us = 0;
+	lost_timer = read32(HW_TIMER);
+	lost_clk_max = curSysClk;
 	suspend_fixed = 0;
 	suspend_uncorrectable = 0;
 	suspend_usb_src = 0;
@@ -560,8 +655,8 @@ u32 suspend_enter(const struct suspend_params *p)
 
 	/* the PPC may have only just finished talking to the USB Gecko */
 	udelay(5000);
-	DBG("suspend: enter %u (events %08x, timeout %us %ums, opts %04x)\n",
-	    suspend_count + 1, p->wake_events, p->timeout.seconds,
+	DBG("suspend: enter %u%s (events %08x, timeout %us %ums, opts %04x)\n",
+	    suspend_count + 1, live ? " (live)" : "", p->wake_events, p->timeout.seconds,
 	    p->timeout.milliseconds, p->options);
 
 	/* optionally make sure the next boot doesn't see the no-reset magic for debugging */
@@ -598,7 +693,7 @@ u32 suspend_enter(const struct suspend_params *p)
 	set32(HW_BOOT0, 1 << 14);
 	udelay(50);
 	write32(HW_RESETS, (p->options & SUSPEND_OPT_KEEP_VI) ?
-		(IDLE_RESETS | (saved_resets & (HW_RESETS_RSTB_VI | HW_RESETS_RSTB_VI1))) : IDLE_RESETS);
+		(g->resets | (saved_resets & (HW_RESETS_RSTB_VI | HW_RESETS_RSTB_VI1))) : g->resets);
 	udelay(50);
 	DBG("suspend_enter pre-do_suspend: ");
 	/* reset state */
@@ -608,26 +703,35 @@ u32 suspend_enter(const struct suspend_params *p)
 	recalc_clocks();
 	/* always switch to FXCLK; only touch its divider if a MEM1 map makes that safe */
 	change_fxdiv = downclock;
-	do_suspend();
+	do_suspend(g);
 	if (!(p->options & SUSPEND_OPT_KEEP_FAN))
 		clear32(HW_GPIO1OUT, GP_FAN);
-	clear32(HW_GPIO1OUT, GP_DCDC);
-	udelay(1000);
+	if (!live)
+		clear32(HW_GPIO1OUT, GP_DCDC);
+	if (!live)
+		udelay(1000);
 	DBG("suspend: idle\n");
 
 	DBG("suspend_enter final idle: ");
 	recalc_clocks();
 
-	reason = wait_for_wake(p);
+	reason = live ? PM_SWITCHED : wait_for_wake(p);
 
-	/* wake back up */
-	set32(HW_GPIO1OUT, GP_DCDC);
-	udelay(250000);
-	write32(HW_IFPOWER, saved_ifpower);
-	udelay(2000);
-	write32(HW_IOPWRCTRL, IOPWR_ALL);
-	udelay(2000);
-	do_resume();
+	/* wake back up; a live switch never took the regulator away */
+	if (!live) {
+		set32(HW_GPIO1OUT, GP_DCDC);
+		udelay(250000);
+	}
+	/* a live switch powers nothing down, so there is nothing to bring back */
+	if (!live) {
+		write32(HW_IFPOWER, saved_ifpower);
+		udelay(2000);
+		write32(HW_IOPWRCTRL, IOPWR_ALL);
+		udelay(2000);
+	}
+	do_resume(live);
+	if (live)
+		live_fxdiv = back ? 0 : idle_fxdiv;
 	DBG("suspend_enter post-do_resume: ");
 	recalc_clocks();
 	udelay(2000);
@@ -650,7 +754,6 @@ u32 suspend_enter(const struct suspend_params *p)
 			panic2(0, PANIC_MEM1VERIFY);
 		}
 	}
-
 	/* the interrupt controller may have lost its state while powered down */
 	write32(HW_ARMIRQMASK, saved_irqmask & ~IRQF_PIRST);
 	write32(HW_ARMFIQMASK, saved_fiq);
@@ -665,10 +768,24 @@ u32 suspend_enter(const struct suspend_params *p)
 
 	(void)saved_ipcctrl;
 	DBG("suspend: woke (%s), ipc ctrl was %08x\n",
-	    reason == SUSPEND_WOKE_POWER ? "power button" : "timeout", saved_ipcctrl);
+	    live ? "live" : reason == SUSPEND_WOKE_POWER ? "power button" : "timeout", saved_ipcctrl);
 #ifndef NDEBUG
 	mem_report();
 #endif
+
+	/*
+	 * What Broadway can't have seen, less a margin: the kernel can make up for too little
+	 * of it, but not for too much.  It also misses what is left until it runs again.
+	 */
+	lost_account();
+	lost_active = 0;
+	suspend_lost_us = lost_us - (lost_us / 16 + 1000);
+	if (lost_us < lost_us / 16 + 1000)
+		suspend_lost_us = 0;
+	/* a live switch also costs Broadway a cache flush and restart, which the RTC puts at over 14ms */
+	if (live)
+		suspend_lost_us += 12000;
+	suspend_sysclk = curSysClk;
 
 	if (p->resume_entry)
 		powerpc_upload_stub(p->resume_entry);
@@ -686,4 +803,47 @@ u32 suspend_enter(const struct suspend_params *p)
 	}
 	irq_restore(cookie);
 	return reason;
+}
+
+u32 suspend_enter(const struct suspend_params *p)
+{
+	if (!p->wake_events || (p->wake_events & ~SUSPEND_WAKE_KNOWN)) {
+		DBG("suspend: bad wake events %08x\n", p->wake_events);
+		return SUSPEND_WOKE_INVALID;
+	}
+
+	return pm_switch(p, &idle_gating, 0, 0);
+}
+
+/*
+ * Nothing but Broadway is held in reset or gated, so that every device carries on at the new
+ * clock: the video keeps scanning out, and the rest comes back without being re-initialized.
+ * p->idle_fxdiv is the clock to go to, only 162MHz, or 0 to go back to the stock one.  MEM1 is
+ * fine at both, so no MEM1 map is involved.
+ * Returns PM_SWITCHED if it went through, or a PM_CLK_E_* without having done anything.
+ */
+u32 pm_clk_switch(const struct suspend_params *p)
+{
+	struct pm_gating live_gating = {
+		.resets = read32(HW_RESETS) & ~(HW_RESETS_RSTB_CPU | HW_RESETS_SRSTB_CPU),
+	};
+	int back = !p->idle_fxdiv;
+
+	if (p->wake_events || !p->resume_entry) {
+		DBG("pm: live switch needs no wake events and a resume entry\n");
+		return PM_CLK_E_ARGS;
+	}
+
+	if (back) {
+		if (!live_fxdiv)
+			return PM_CLK_E_SAME;
+	}
+	else {
+		if (p->idle_fxdiv != PM_IDLE_DIV_162MHZ)
+			return PM_CLK_E_ARGS;
+		if (p->idle_fxdiv == live_fxdiv)
+			return PM_CLK_E_SAME;
+	}
+
+	return pm_switch(p, &live_gating, 1, back);
 }

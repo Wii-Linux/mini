@@ -174,9 +174,27 @@ static u32 process_slow(volatile ipc_request *req)
 						};
 						u32 reason = suspend_enter(&sp);
 
-						ipc_post(req->code, req->tag, 4, reason,
+						ipc_post(req->code, req->tag, 5, reason,
 							 suspend_fixed, suspend_uncorrectable,
-							 suspend_usb_src);
+							 suspend_usb_src, suspend_sysclk);
+					}
+					break;
+				case IPC_PM_CLK_SWITCH:
+					{
+						struct suspend_params sp = {
+							.options = req->args[0],
+							.resume_entry = req->args[1],
+							.idle_fxdiv = req->args[2],
+							.recovery_map = req->args[3],
+						};
+						u32 res = pm_clk_switch(&sp);
+
+						if (res & PM_SWITCHED)
+							ipc_post(req->code, req->tag, 5, res,
+								 suspend_fixed, suspend_uncorrectable,
+								 suspend_lost_us, suspend_sysclk);
+						else
+							ipc_post(req->code, req->tag, 5, res, 0, 0, 0, 0);
 					}
 					break;
 				case IPC_PM_LOAD_MEM1MAP:

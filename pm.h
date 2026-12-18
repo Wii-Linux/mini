@@ -39,10 +39,13 @@ struct suspend_params {
 	u16 options;			/* SUSPEND_OPT_* */
 	u32 resume_entry;		/* physical address Broadway restarts at,
 					   0 = leave Broadway held in reset */
-	u32 idle_fxdiv;			/* training only: downclock to this PM_IDLE_DIV_*
-					   whatever the options say, 0 = no override */
+	u32 idle_fxdiv;			/* suspend, training only: downclock to this PM_IDLE_DIV_*
+					   whatever the options say, 0 = no override.
+					   pm_clk_switch(): the clock to go to (162MHz only),
+					   0 = stock */
 	u32 recovery_map;		/* training only: one-shot map to go with
-					   idle_fxdiv, 0 = no recovery */
+					   idle_fxdiv, 0 = no recovery (unused by
+					   pm_clk_switch()) */
 };
 
 /* Reasons returned by suspend_enter() (and in the IPC reply) */
@@ -55,10 +58,27 @@ struct suspend_params {
 #define SUSPEND_USB_EHCI	(1u << 0)
 #define SUSPEND_USB_OHCI0	(1u << 1)
 
-u32 suspend_enter(const struct suspend_params *p);
+/* returned by pm_clk_switch() when it went through */
+#define PM_SWITCHED		(1u << 31)
+/* ... or one of these, if it did nothing */
+#define PM_CLK_E_ARGS		1	/* bad options, resume entry or divider */
+#define PM_CLK_E_SAME		3	/* already at that clock */
 
-/* what the recovery map repaired in the last suspend_enter() */
+u32 suspend_enter(const struct suspend_params *p);
+/*
+ * Same as suspend_enter(), but with no wake events: switch to the FX divider the same way,
+ * then come back up on it (through DSKPLL) without waiting, restarting Broadway at
+ * resume_entry.  Without an idle_fxdiv, it goes back to the stock clock.
+ */
+u32 pm_clk_switch(const struct suspend_params *p);
+
+/* what the recovery map repaired in the last suspend_enter() / pm_clk_switch() */
 extern u32 suspend_fixed, suspend_uncorrectable;
+/*
+ * How long Broadway was held in the last suspend_enter() / pm_clk_switch(), in microseconds
+ * (live switches only), kept on the short side, and the system clock it came back on, in Hz
+ */
+extern u32 suspend_lost_us, suspend_sysclk;
 extern u32 suspend_usb_src;
 
 #endif
