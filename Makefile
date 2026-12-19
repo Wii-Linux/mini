@@ -10,8 +10,22 @@ CFLAGS += -DCAN_HAZ_USBGECKO
 CFLAGS += -DGECKO_LFCR
 # uses the 'safe' version of the usbgecko receive and send functions
 #CFLAGS += -DGECKO_SAFE
-ifeq ($(FOR_NPLL),1)
-CFLAGS += -DFOR_NPLL -DNDEBUG
+# FOR_NPLL builds the cut-down MINI that NPLL ships, in one of three roles:
+#  boot:  loads NPLL (or anything else) off SD/NAND; no power management
+#  self:  NPLL's own copy, kept only for power management and being hot-reloaded; no logging
+#  linux: what stays resident under Linux, power management and logging only
+# (not set: the full MINI)
+ifneq ($(FOR_NPLL),)
+CFLAGS += -DFOR_NPLL
+ifeq ($(FOR_NPLL),boot)
+CFLAGS += -DMINI_HOTRELOAD -DMINI_NO_PM
+else ifeq ($(FOR_NPLL),self)
+CFLAGS += -DMINI_HOTRELOAD -DMINI_NO_STORAGE -DNDEBUG
+else ifeq ($(FOR_NPLL),linux)
+CFLAGS += -DMINI_NO_STORAGE
+else
+$(error FOR_NPLL must be boot, self or linux)
+endif
 endif
 
 ASFLAGS += -D_LANGUAGE_ASSEMBLY
@@ -31,11 +45,21 @@ CFLAGS += -I fatfs
 
 TARGET = $(BUILDDIR)/armboot-sym.elf
 TARGET_STRIPPED = $(BUILDDIR)/armboot.elf
-TARGET_BIN = armboot.bin
+# NPLL builds several variants side by side, and needs each one's binary kept apart
+ARMBOOT_BIN ?= armboot.bin
+TARGET_BIN = $(ARMBOOT_BIN)
 OBJS = start.o main.o ipc.o vsprintf.o string.o gecko.o memory.o memory_asm.o \
-	utils_asm.o utils.o fatfs/ff.o fatfs/ffsystem.o diskio.o sdhc.o mmc.o \
-	powerpc_elf.o powerpc.o panic.o irq.o irq_asm.o exception.o \
-	exception_asm.o pm.o recovery.o seeprom.o crypto.o nand.o boot2.o ldhack.o sdmmc.o
+	utils_asm.o utils.o powerpc.o panic.o irq.o irq_asm.o exception.o \
+	exception_asm.o ldhack.o
+
+# NAND, SD, FAT and the PPC ELF loader, and what they sit on
+ifneq ($(filter -DMINI_NO_STORAGE,$(CFLAGS)),-DMINI_NO_STORAGE)
+OBJS += fatfs/ff.o fatfs/ffsystem.o diskio.o sdhc.o mmc.o sdmmc.o powerpc_elf.o \
+	seeprom.o crypto.o nand.o boot2.o
+endif
+ifneq ($(filter -DMINI_NO_PM,$(CFLAGS)),-DMINI_NO_PM)
+OBJS += pm.o recovery.o
+endif
 
 include common.mk
 

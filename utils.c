@@ -55,6 +55,9 @@ int sprintf(char *buffer, const char *fmt, ...)
 	return i;
 }
 
+/* model of the current system clock, used for delays and the timer alarm */
+u32 curSysClk = 243 * MHZ;
+
 void udelay(u32 d)
 {
 	// should be good to max .2% error

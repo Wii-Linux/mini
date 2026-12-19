@@ -13,7 +13,9 @@ Copyright (C) 2010			Alex Marshall <trap15@raidenii.net>
 #include "types.h"
 #include "memory.h"
 #include "powerpc.h"
+#ifndef MINI_NO_STORAGE
 #include "powerpc_elf.h"
+#endif
 #include "hollywood.h"
 #include "utils.h"
 #include <string.h>
@@ -82,6 +84,7 @@ void powerpc_reset(void)
 	set32(HW_AIPPROT, AIPPROT_ENAHBIOPI);
 }
 
+#ifndef MINI_NO_STORAGE
 void powerpc_ipc(volatile ipc_request *req)
 {
 	switch (req->req) {
@@ -116,4 +119,4 @@ void powerpc_ipc(volatile ipc_request *req)
 		gecko_printf("IPC: unknown SLOW PPC request %04X\n", req->req);
 	}
 }
-
+#endif

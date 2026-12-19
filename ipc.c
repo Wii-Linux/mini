@@ -21,14 +21,18 @@ Copyright (C) 2009		John Kelley <wiidev@kelley.ca>
 #include "hollywood.h"
 #include "gecko.h"
 #include "ipc.h"
+#ifndef MINI_NO_STORAGE
 #include "nand.h"
 #include "sdmmc.h"
 #include "crypto.h"
 #include "boot2.h"
+#endif
 #include "powerpc.h"
 #include "panic.h"
+#ifndef MINI_NO_PM
 #include "pm.h"
 #include "recovery.h"
+#endif
 
 #define MINI_VERSION_MAJOR 1
 #define MINI_VERSION_MINOR 3
@@ -154,6 +158,7 @@ static u32 process_slow(volatile ipc_request *req)
 					gecko_printf("IPC: unknown SLOW SYS request %04x\n", req->req);
 			}
 			break;
+#ifndef MINI_NO_PM
 		case IPC_DEV_PM:
 			switch(req->req) {
 				case IPC_PM_SUPPORTED:
@@ -212,6 +217,8 @@ static u32 process_slow(volatile ipc_request *req)
 					gecko_printf("IPC: unknown SLOW PM request %04x\n", req->req);
 			}
 			break;
+#endif
+#ifndef MINI_NO_STORAGE
 		case IPC_DEV_NAND:
 			nand_ipc(req);
 			break;
@@ -233,6 +240,7 @@ static u32 process_slow(volatile ipc_request *req)
 		case IPC_DEV_PPC:
 			powerpc_ipc(req);
 			break;
+#endif
 		default:
 			gecko_printf("IPC: unknown SLOW request %02x-%04x\n", req->device, req->req);
 	}

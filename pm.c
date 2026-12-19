@@ -47,8 +47,6 @@ static const struct pm_gating idle_gating = {
 	.iopwr_clr = IDLE_IOPWR_CLR,
 };
 
-/* model of the current system clock, used for delays and the timer alarm */
-u32 curSysClk = 243 * MHZ;
 /*
  * SYSPLL reference/feedback/clk_0 divider, and the feedback fraction in PLLSYSEXT, these only
  * take effect through a SYSPLL reset

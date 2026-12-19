@@ -16,9 +16,11 @@ Copyright (C) 2009			Andre Heider "dhewg" <dhewg@wiibrew.org>
 #include "gecko.h"
 #include "utils.h"
 #include "ipc.h"
+#ifndef MINI_NO_STORAGE
 #include "crypto.h"
 #include "nand.h"
 #include "sdmmc.h"
+#endif
 
 static u32 _alarm_frequency = 0;
 
@@ -64,7 +66,9 @@ void irq_handler(void)
 //		gecko_printf("IRQ: NAND\n");
 		write32(NAND_CMD, 0x7fffffff); // shut it up
 		write32(HW_ARMIRQFLAG, IRQF_NAND);
+#ifndef MINI_NO_STORAGE
 		nand_irq();
+#endif
 	}
 	if(flags & IRQF_GPIO1B) {
 //		gecko_printf("IRQ: GPIO1B\n");
@@ -92,7 +96,9 @@ void irq_handler(void)
 	if (flags & IRQF_SDHC) {
 //		gecko_printf("IRQ: SDHC\n");
 		write32(HW_ARMIRQFLAG, IRQF_SDHC);
+#ifndef MINI_NO_STORAGE
 		sdmmc_irq();
+#endif
 	}
 	if (flags & IRQF_PIRST) {
 		gecko_printf("IRQ: PPC triggered PI reset\n");

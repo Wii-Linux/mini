@@ -16,19 +16,21 @@ Copyright (C) 2009		John Kelley <wiidev@kelley.ca>
 #include "utils.h"
 #include "start.h"
 #include "hollywood.h"
-#include "sdmmc.h"
 #include "memory.h"
 #include "gecko.h"
-#include "ff.h"
 #include "panic.h"
-#include "powerpc_elf.h"
 #include "powerpc.h"
 #include "irq.h"
 #include "ipc.h"
 #include "exception.h"
+#ifndef MINI_NO_STORAGE
+#include "sdmmc.h"
+#include "ff.h"
+#include "powerpc_elf.h"
 #include "crypto.h"
 #include "nand.h"
 #include "boot2.h"
+#endif
 #include "git_version.h"
 
 // (1st choice, Wii-Linux NPLL)
@@ -68,12 +70,16 @@ Copyright (C) 2009		John Kelley <wiidev@kelley.ca>
 #define MEMBOOT_ELF_ADDR   ((u8 *)0x1000000)
 
 
+#ifndef MINI_NO_STORAGE
 FATFS fatfs;
+#endif
 
 u32 _main(void *base)
 {
+#ifndef MINI_NO_STORAGE
 	FRESULT fres;
 	int res;
+#endif
 	u32 vector;
 #ifdef FOR_NPLL
 	/* set only when the payload is NPLL, so other payloads get stock behavior */
@@ -116,6 +122,7 @@ u32 _main(void *base)
 	gecko_printf("Interrupts initialized\n");
 #endif
 
+#ifndef MINI_NO_STORAGE
 	crypto_initialize();
 	gecko_printf("crypto support initialized\n");
 
@@ -123,17 +130,32 @@ u32 _main(void *base)
 	gecko_printf("NAND initialized.\n");
 
 	boot2_init();
+#endif
 
 	gecko_printf("Initializing IPC...\n");
 	ipc_initialize();
 
+#ifdef MINI_NO_STORAGE
+#ifdef MINI_HOTRELOAD
+	if (BOOT_MAGIC_PTR == NO_RESET_MAGIC) {
+		gecko_printf("Detected no-reset magic, not resetting Broadway\n");
+		/* only NPLL requests this when reloading MINI */
+		npll_payload = 1;
+	}
+#else
+	/* only NPLL ever loads us in this role, and it's waiting for the ready flag */
+	npll_payload = 1;
+#endif
+	/* nothing to boot, Broadway is already running whatever it's going to */
+	goto success;
+#else
 	if (read32(0x0d800190) & 2) {
 		gecko_printf("GameCube compatibility mode detected...\n");
 		vector = boot2_run(1, 0x101);
 		goto shutdown;
 	}
 
-#ifdef FOR_NPLL
+#ifdef MINI_HOTRELOAD
 	if (BOOT_MAGIC_PTR == NO_RESET_MAGIC) {
 #else
 	if (BOOT_MAGIC_PTR == MEMBOOT_MAGIC) {
@@ -143,7 +165,7 @@ u32 _main(void *base)
 	else if (BOOT_MAGIC_PTR == NO_RESET_MAGIC) {
 #endif
 		gecko_printf("Detected no-reset magic, not resetting Broadway\n");
-#ifdef FOR_NPLL
+#ifdef MINI_HOTRELOAD
 		/* only NPLL requests this when reloading MINI */
 		npll_payload = 1;
 #endif
@@ -162,11 +184,11 @@ u32 _main(void *base)
 	}
 
 	gecko_printf("Trying to boot: " NPLL_ELF_FILE "\n");
-#ifdef FOR_NPLL
+#ifdef MINI_HOTRELOAD
 	powerpc_fast_start = 1;
 #endif
 	res = powerpc_boot_file(NPLL_ELF_FILE);
-#ifdef FOR_NPLL
+#ifdef MINI_HOTRELOAD
 	/* don't leak into anything the payload asks us to boot later */
 	powerpc_fast_start = 0;
 	if (!res)
@@ -195,7 +217,7 @@ u32 _main(void *base)
 
 	gecko_printf("Failed to boot PPC " PPCBOOT_ELF_FILE ": %d\n", res);
 
-#ifndef FOR_NPLL
+#ifndef MINI_HOTRELOAD
 memboot:
 #endif
 	// try to memboot, even we don't have the magic, just in case
@@ -209,14 +231,17 @@ memboot:
 	gecko_printf("All boot options failed... booting System Menu\n");
 	vector = boot2_run(1, 2);
 	goto shutdown;
+#endif
 
 success:
 	gecko_printf("Boot success - going into IPC mainloop...\n");
 #ifdef FOR_NPLL
 	if (npll_payload) {
+#ifndef MINI_NO_STORAGE
 		/* we don't care about MINI's SD driver, and it stalls our reload request on the slowqueue, so kill it now */
 		sdmmc_exit();
 		ipc_drop_slow(IPC_DEV_SDHC);
+#endif
 
 		/* last bit of logging is done, tell NPLL it can use the Gecko too */
 		READY_MAGIC_PTR = READY_MAGIC;
@@ -228,7 +253,9 @@ success:
 	gecko_printf("Shutting down IPC...\n");
 	ipc_shutdown();
 
+#ifndef MINI_NO_STORAGE
 shutdown:
+#endif
 #ifdef CAN_HAZ_IRQ
 	gecko_printf("Shutting down interrupts...\n");
 	irq_shutdown();
