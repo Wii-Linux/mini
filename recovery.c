@@ -71,7 +71,7 @@ static u32 line_code(const u32 *w)
 
 int recovery_fxdiv_valid(u32 div)
 {
-	return div == PM_IDLE_DIV_162MHZ || div == PM_IDLE_DIV_121MHZ || div == PM_IDLE_DIV_101MHZ ||
+	return div == PM_IDLE_DIV_162MHZ || div == PM_IDLE_DIV_121MHZ || div == PM_IDLE_DIV_97MHZ ||
 	       div == PM_IDLE_DIV_81MHZ || div == PM_IDLE_DIV_54MHZ;
 }
 

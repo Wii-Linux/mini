@@ -364,7 +364,7 @@ static u16 refresh_for(u32 fxdiv)
 	switch (fxdiv) {
 	case PM_IDLE_DIV_162MHZ: khz = 162000; break;
 	case PM_IDLE_DIV_121MHZ: khz = 121500; break;
-	case PM_IDLE_DIV_101MHZ: khz = 101250; break;
+	case PM_IDLE_DIV_97MHZ: khz = 97200; break;
 	case PM_IDLE_DIV_81MHZ: khz = 81000; break;
 	case PM_IDLE_DIV_54MHZ: khz = 54000; break;
 	default: return 0;

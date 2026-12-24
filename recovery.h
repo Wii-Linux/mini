@@ -33,7 +33,7 @@ Copyright (C) 2026 		Techflash
 /* idle clock: FX divider in Bollywood units (MINI doubles it for Hollywood) */
 #define PM_IDLE_DIV_162MHZ	0x0c
 #define PM_IDLE_DIV_121MHZ	0x10
-#define PM_IDLE_DIV_101MHZ	0x14
+#define PM_IDLE_DIV_97MHZ	0x14
 #define PM_IDLE_DIV_81MHZ	0x18
 #define PM_IDLE_DIV_54MHZ	0x24
 
