@@ -141,6 +141,7 @@ Copyright (C) 2008, 2009	John Kelley <wiidev@kelley.ca>
 
 #define		HW_OTPCMD		(HW_REG_BASE + 0x1ec)
 #define		HW_OTPDATA		(HW_REG_BASE + 0x1f0)
+#define		HW_SICLKDIV		(HW_REG_BASE + 0x204)
 #define		HW_VERSION		(HW_REG_BASE + 0x214)
 
 /* NAND Registers */
