@@ -210,7 +210,8 @@ static u32 process_slow(volatile ipc_request *req)
 						u32 method, count, fxdiv;
 						int loaded = recovery_loaded(&method, &count, &fxdiv);
 
-						ipc_post(req->code, req->tag, 4, loaded, method, count, fxdiv);
+						ipc_post(req->code, req->tag, 5, loaded, method, count, fxdiv,
+							 recovery_live_clocks());
 					}
 					break;
 				default:

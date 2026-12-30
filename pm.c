@@ -102,6 +102,8 @@ static void led(int on)
 #define DBG(...)	do { } while (0)
 #endif
 
+#define STOCK_KHZ 243000
+
 #define SYS_CLK_SRC_DSKPLL 0
 #define SYS_CLK_SRC_FXCLK  1
 
@@ -278,69 +280,13 @@ static void mem1_hash(u32 h[5])
 }
 
 /*
- * The newest writes to MEM1 can read back fine and still not survive a suspend, seen on
- * a Wii mini.  Rewriting the end of every MiB pushes older writes out to where they're
- * kept, and these tails, which may be lost in the process, are put back afterwards
- */
-#define TAIL_STRIDE		0x00100000
-#define TAIL_BYTES		256
-#define TAILS			(PM_MEM1_BYTES / TAIL_STRIDE)
-static u32 tails[TAILS][TAIL_BYTES / 4] SRAM_BSS;
-
-static u32 tail_addr(u32 t)
-{
-	return (t + 1) * TAIL_STRIDE - TAIL_BYTES;
-}
-
-static void tail_write(u32 t, u32 inv)
-{
-	u32 a = tail_addr(t), i;
-
-	for (i = 0; i < TAIL_BYTES / 4; i++)
-		write32(a + i * 4, tails[t][i] ^ inv);
-	dc_flushrange((void *)a, TAIL_BYTES);
-}
-
-static void tail_read(u32 t, u32 *out)
-{
-	u32 a = tail_addr(t), i, v;
-
-	dc_invalidaterange((void *)a, TAIL_BYTES);
-	for (i = 0; i < TAIL_BYTES / 4; i++) {
-		v = read32(a + i * 4);
-		if (out)
-			out[i] = v;
-	}
-}
-
-/* Broadway must be halted, and nothing may write MEM1 after this until the resume */
-static void mem1_commit(void)
-{
-	u32 t;
-
-	for (t = 0; t < TAILS; t++) {
-		tail_read(t, tails[t]);
-		tail_write(t, ~0u);
-		tail_read(t, NULL);
-		tail_write(t, 0);
-		tail_read(t, NULL);
-	}
-}
-
-static void mem1_restore_tails(void)
-{
-	u32 t;
-
-	for (t = 0; t < TAILS; t++)
-		tail_write(t, 0);
-}
-
-/*
  * Idle clock: put FXCLK (clk_1) at 81MHz and run the system off it
  *
  * TODO: the math suggests you can go lower, but 81MHz is what STM does
  */
 static u32 saved_extdiv;
+/* the one from before any live switch */
+static u32 stock_extdiv;
 /* FX divider (PLLSYSEXT[8:0]) while idle; for Bollywood, multiply by 2 for Hollywood */
 static u32 idle_fxdiv = PM_IDLE_DIV_81MHZ;
 /* whether to change the FX divider at all; without a MEM1 map that is unsafe */
@@ -353,16 +299,20 @@ static u16 stock_refresh;
 static u16 live_refresh;
 /* going back to the stock clock from a live switch: what the first leg saved is still stock */
 static int clk_back;
+/* going from one live clock to another one */
+static int clk_hop;
 /* the FX divider that a live switch left the system on, 0 = the stock clock */
 static u32 live_fxdiv;
 
-/* ATI's formula from boot1, ((4016 * MHz) / 10000) - 1, for what the FX divider gives */
-static u16 refresh_for(u32 fxdiv)
+/* the system clock that the FX divider gives */
+static u32 khz_for(u32 fxdiv)
 {
 	u32 khz;
 
 	switch (fxdiv) {
+	case PM_IDLE_DIV_194MHZ: khz = 194400; break;
 	case PM_IDLE_DIV_162MHZ: khz = 162000; break;
+	case PM_IDLE_DIV_138MHZ: khz = 138857; break;
 	case PM_IDLE_DIV_121MHZ: khz = 121500; break;
 	case PM_IDLE_DIV_97MHZ: khz = 97200; break;
 	case PM_IDLE_DIV_81MHZ: khz = 81000; break;
@@ -370,7 +320,29 @@ static u16 refresh_for(u32 fxdiv)
 	default: return 0;
 	}
 
-	return (u16)((4016 * khz) / 10000000 - 1);
+	return khz;
+}
+
+/* ATI's formula from boot1, ((4016 * MHz) / 10000) - 1 */
+static u16 refresh_for(u32 fxdiv)
+{
+	u32 khz = khz_for(fxdiv);
+
+	return khz ? (u16)((4016 * khz) / 10000000 - 1) : 0;
+}
+
+/*
+ * SI runs off of the system clock, scale its divider along with it, or else controllers
+ * stop working properly.  live_fxdiv must still be the old clock.
+ */
+static u32 stock_siclkdiv;
+static void si_set_clock(u32 fxdiv)
+{
+	if (!live_fxdiv)
+		stock_siclkdiv = read32(HW_SICLKDIV);
+
+	write32(HW_SICLKDIV, fxdiv ? (stock_siclkdiv * khz_for(fxdiv) + STOCK_KHZ / 2) / STOCK_KHZ :
+				     stock_siclkdiv);
 }
 
 /* pause refresh to prevent massive blocks of corruption if we lose the race */
@@ -387,23 +359,36 @@ static void refresh_unpause(void)
 	write16(MEM_REFRESH, live_refresh ? live_refresh : stock_refresh);
 }
 
-static void do_suspend(const struct pm_gating *g)
+static void set_fxdiv(u32 fxdiv)
 {
 	int bollywood = ((read32(HW_VERSION) >> 4) & 0xf) >= 2;
 
+	mask32(HW_PLLSYSEXT, 0x1ff, bollywood ? fxdiv : fxdiv * 2);
+}
+
+/* MEM_REFRESH to go with a live clock, 0 = leave it at the stock one */
+static u16 new_refresh(u32 fxdiv)
+{
+	return recovery_stock_refresh() ? 0 : refresh_for(fxdiv);
+}
+
+static void do_suspend(const struct pm_gating *g)
+{
 	DBG("do_suspend entry: ");
 	recalc_clocks();
 
 	/* change the divider while FX isn't the live clock */
 	saved_extdiv = read32(HW_PLLSYSEXT) & 0x1ff;
-	if (change_fxdiv) {
-		mask32(HW_PLLSYSEXT, 0x1ff, bollywood ? idle_fxdiv : idle_fxdiv * 2);
+	if (change_fxdiv && !clk_hop) {
+		set_fxdiv(idle_fxdiv);
 		udelay(20000);
 	}
 
 	/* while on a live clock, what is there is not the stock refresh */
-	if (!live_fxdiv)
+	if (!live_fxdiv) {
 		stock_refresh = read16(MEM_REFRESH);
+		stock_extdiv = saved_extdiv;
+	}
 	refresh_pause();
 	set32(HW_CLOCKS, HW_CLOCKS_FX);
 	refresh_unpause();
@@ -437,6 +422,15 @@ static void do_resume(int live)
 		refresh_unpause();
 		udelay(20000);
 	}
+	/* DSKPLL is still running off of the divider until now, change it while FX is live */
+	if (clk_hop) {
+		refresh_pause();
+		set_fxdiv(idle_fxdiv);
+		live_refresh = new_refresh(idle_fxdiv);
+		refresh_unpause();
+		recalc_clocks();
+		udelay(20000);
+	}
 	/* DSKPLL goes back to SYSPLL while FX is still carrying the system */
 	if (clk_back)
 		clear32(HW_CLOCKS, HW_CLOCKS_SPEED);
@@ -458,6 +452,9 @@ static void do_resume(int live)
 		live_refresh = 0;
 	clear32(HW_CLOCKS, HW_CLOCKS_FX);
 	refresh_unpause();
+	/* FX isn't live anymore, leave its divider as it was for the next suspend */
+	if (clk_back)
+		mask32(HW_PLLSYSEXT, 0x1ff, stock_extdiv);
 
 	/*
 	 * The clock change leaves the MEM1 controller out of step, pulsing reset
@@ -608,7 +605,7 @@ static u32 pm_switch(const struct suspend_params *p, const struct pm_gating *g, 
 	 * the training itself is asking
 	 */
 	if (back) {
-		/* the divider is left as it is, and the map that is still in place is wanted */
+		/* do_resume() puts the divider back, and the map that is still in place is wanted */
 		downclock = 0;
 	}
 	else if (live) {
@@ -634,13 +631,16 @@ static u32 pm_switch(const struct suspend_params *p, const struct pm_gating *g, 
 	else
 		downclock = 0;
 
-	/* a live switch leaves MEM1 alone, there is nothing to repair */
-	recovery_arm(!live && downclock);
+	recovery_arm(live ? RECOVERY_LIVE : downclock ? RECOVERY_SUSPEND : RECOVERY_OFF);
 	clk_back = back;
+	clk_hop = live && !back && live_fxdiv;
 	/* suspending while on a live clock comes back on it, with its refresh */
 	if (!back)
 		live_refresh = (live ? (u32)downclock : live_fxdiv) ?
-			       refresh_for(live ? idle_fxdiv : live_fxdiv) : 0;
+			       new_refresh(live ? idle_fxdiv : live_fxdiv) : 0;
+	/* the old clock is kept until do_resume() changes the divider */
+	if (clk_hop)
+		live_refresh = new_refresh(live_fxdiv);
 	lost_active = live;
 	lost_us = 0;
 	lost_timer = read32(HW_TIMER);
@@ -686,7 +686,7 @@ static u32 pm_switch(const struct suspend_params *p, const struct pm_gating *g, 
 	recovery_save();
 	if (verify)
 		mem1_hash(hash_before);
-	mem1_commit();
+	recovery_commit();
 
 	set32(HW_BOOT0, 1 << 14);
 	udelay(50);
@@ -728,8 +728,10 @@ static u32 pm_switch(const struct suspend_params *p, const struct pm_gating *g, 
 		udelay(2000);
 	}
 	do_resume(live);
-	if (live)
+	if (live) {
+		si_set_clock(back ? 0 : idle_fxdiv);
 		live_fxdiv = back ? 0 : idle_fxdiv;
+	}
 	DBG("suspend_enter post-do_resume: ");
 	recalc_clocks();
 	udelay(2000);
@@ -740,7 +742,6 @@ static u32 pm_switch(const struct suspend_params *p, const struct pm_gating *g, 
 	set32(HW_GPIO1OUT, GP_FAN);
 
 	/* repair MEM1 before anything else gets to see it */
-	mem1_restore_tails();
 	recovery_restore(&suspend_fixed, &suspend_uncorrectable);
 
 	/* never let Broadway run on a MEM1 that changed */
@@ -816,8 +817,9 @@ u32 suspend_enter(const struct suspend_params *p)
 /*
  * Nothing but Broadway is held in reset or gated, so that every device carries on at the new
  * clock: the video keeps scanning out, and the rest comes back without being re-initialized.
- * p->idle_fxdiv is the clock to go to, only 162MHz, or 0 to go back to the stock one.  MEM1 is
- * fine at both, so no MEM1 map is involved.
+ * p->idle_fxdiv is the clock to go to, 194MHz, 162MHz or 138MHz, or 0 to go back to the stock
+ * one.  Only the clocks which the loaded live map covers can be gone to, and MEM1 is repaired
+ * as it says.  Training passes its own map in p->recovery_map, which lifts that restriction.
  * Returns PM_SWITCHED if it went through, or a PM_CLK_E_* without having done anything.
  */
 u32 pm_clk_switch(const struct suspend_params *p)
@@ -837,11 +839,20 @@ u32 pm_clk_switch(const struct suspend_params *p)
 			return PM_CLK_E_SAME;
 	}
 	else {
-		if (p->idle_fxdiv != PM_IDLE_DIV_162MHZ)
+		if (p->idle_fxdiv != PM_IDLE_DIV_194MHZ && p->idle_fxdiv != PM_IDLE_DIV_162MHZ &&
+		    p->idle_fxdiv != PM_IDLE_DIV_138MHZ)
 			return PM_CLK_E_ARGS;
 		if (p->idle_fxdiv == live_fxdiv)
 			return PM_CLK_E_SAME;
 	}
+
+	if (p->recovery_map) {
+		if (!recovery_load_live(p->recovery_map))
+			return PM_CLK_E_ARGS;
+	}
+	/* going back is always possible */
+	else if (!back && !(recovery_live_clocks() & PM_LIVE_CLOCK_BIT(p->idle_fxdiv)))
+		return PM_CLK_E_UNTRAINED;
 
 	return pm_switch(p, &live_gating, 1, back);
 }

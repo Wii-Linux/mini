@@ -41,11 +41,12 @@ struct suspend_params {
 					   0 = leave Broadway held in reset */
 	u32 idle_fxdiv;			/* suspend, training only: downclock to this PM_IDLE_DIV_*
 					   whatever the options say, 0 = no override.
-					   pm_clk_switch(): the clock to go to (162MHz only),
+					   pm_clk_switch(): the clock to go to (194, 162 or 138MHz),
 					   0 = stock */
 	u32 recovery_map;		/* training only: one-shot map to go with
-					   idle_fxdiv, 0 = no recovery (unused by
-					   pm_clk_switch()) */
+					   idle_fxdiv, 0 = no recovery.
+					   pm_clk_switch(): live map to replace the
+					   loaded one with, 0 = use that */
 };
 
 /* Reasons returned by suspend_enter() (and in the IPC reply) */
@@ -63,6 +64,7 @@ struct suspend_params {
 /* ... or one of these, if it did nothing */
 #define PM_CLK_E_ARGS		1	/* bad options, resume entry or divider */
 #define PM_CLK_E_SAME		3	/* already at that clock */
+#define PM_CLK_E_UNTRAINED	4	/* no live map covers that clock */
 
 u32 suspend_enter(const struct suspend_params *p);
 /*
