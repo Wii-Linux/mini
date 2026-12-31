@@ -328,7 +328,8 @@ static u16 refresh_for(u32 fxdiv)
 {
 	u32 khz = khz_for(fxdiv);
 
-	return khz ? (u16)((4016 * khz) / 10000000 - 1) : 0;
+	/* has to be even so MEM1 doesn't miss its refreshes during a hop */
+	return khz ? (u16)(((4016 * khz) / 10000000 - 1) & ~1) : 0;
 }
 
 /*
